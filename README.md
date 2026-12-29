@@ -6,7 +6,7 @@ browser app keeps its interface; only its data layer talks to this database.
 
 ## Contents
 - `supabase/migrations/` — apply in order (Supabase CLI `supabase db push`, or paste each into the SQL editor):
-  1. `…0100_core_schema.sql` — 40 tables: schools, campuses, years, terms, roles, people, students, guardians, classes, enrollments, attendance, exams, marks, fees, invoices, payments, ledger, HR, payroll, announcements, audit log.
+  1. `…0100_core_schema.sql` — 39 tables: schools, campuses, years, terms, roles, people, students, guardians, classes, enrollments, attendance, exams, marks, fees, invoices, payments, ledger, HR, payroll, announcements, audit log.
   2. `…0200_security.sql` — permission helpers, row-level security on every table, audit triggers, guards on posted money and approved marks.
   3. `…0300_functions_views.sql` — admit, transfer, status change, post/cancel invoice, record/reverse payment, exam submit/approve/publish, mark correction, leave decisions, account status, dashboard; views for balances, finance summary, report cards.
   4. `…0400_roles_seed.sql` — 13 standard roles with their rights; `create_school()` for the platform owner.

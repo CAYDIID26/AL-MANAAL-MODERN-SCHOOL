@@ -1,0 +1,243 @@
+rules_version = '2';
+
+// =====================================================================
+//  SchoolHub SaaS — Cloud Firestore security rules
+//
+//  Data layout
+//    /platformAdmins/{uid}                 owners of the SaaS platform
+//    /schoolCodes/{code}                   public lookup: school code -> school id
+//    /schools/{sid}                        one tenant (school): name, plan, modules, status
+//    /schools/{sid}/members/{uid}          a person's account in that school: role, branch, status
+//    /schools/{sid}/roles/{roleId}         permission sets: perms {module: [view,add,edit,delete]}
+//    /schools/{sid}/audit/{id}             append-only audit trail
+//    /schools/{sid}/{collection}/{id}      school data (students, payments, ...)
+//
+//  Every school-data write must
+//    1. come from an active member of an active school,
+//    2. be allowed by the member's role for the collection's module,
+//    3. use a module the school's plan includes,
+//    4. stay inside the member's branch (unless branch "all"),
+//    5. carry by == request.auth.uid, and
+//    6. come with its audit entry in the same batch (_audit field).
+// =====================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- identity ----------
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function isPlatform() {
+      return signedIn() && exists(/databases/$(database)/documents/platformAdmins/$(uid()));
+    }
+
+    // ---------- tenant ----------
+    function schoolDoc(sid) { return get(/databases/$(database)/documents/schools/$(sid)).data; }
+    function memberPath(sid) { return /databases/$(database)/documents/schools/$(sid)/members/$(uid()); }
+    function me(sid) { return get(memberPath(sid)).data; }
+    function isMember(sid) {
+      return signedIn()
+        && exists(memberPath(sid))
+        && me(sid).status == 'Active'
+        && schoolDoc(sid).status == 'active';
+    }
+    function roleDoc(sid) {
+      return get(/databases/$(database)/documents/schools/$(sid)/roles/$(me(sid).role)).data;
+    }
+    function isSchoolSuper(sid) { return isMember(sid) && me(sid).role == 'role-superadmin'; }
+
+    // Modules switched on by the school's plan / add-ons.
+    function moduleOn(sid, mod) {
+      return mod in ['dashboard', 'usr', 'sys'] || mod in schoolDoc(sid).get('modules', []);
+    }
+
+    // Role permission check: mod is a module key, act one of view/add/edit/delete.
+    function can(sid, mod, act) {
+      return isMember(sid) && moduleOn(sid, mod) && (
+        isSchoolSuper(sid) ||
+        act in roleDoc(sid).get('perms', {}).get(mod, [])
+      );
+    }
+
+    // ---------- branches ----------
+    function myBranch(sid) { return me(sid).get('branchId', 'all'); }
+    function branchOk(sid, b) { return myBranch(sid) == 'all' || b == myBranch(sid); }
+
+    // ---------- collections ----------
+    // Which module guards each school-data collection.
+    function modOf(col) {
+      return {
+        'students': 'stu', 'classes': 'aca', 'subjects': 'aca', 'staff': 'hr', 'staffPay': 'hr',
+        'attendance': 'att', 'staffAtt': 'att', 'exams': 'exam', 'payments': 'fee', 'feeMaster': 'fee',
+        'payroll': 'hr', 'leaves': 'hr', 'frontoffice': 'fo', 'notices': 'com',
+        'branches': 'sys', 'settings': 'sys', 'lookups': 'sys'
+      }.get(col, 'none');
+    }
+    // Reference data every active member may read (names, lists, notices).
+    function readableByAll(col) {
+      return col in ['settings', 'branches', 'lookups', 'subjects', 'classes', 'notices', 'staff'];
+    }
+    // Collections whose records belong to one branch.
+    function branched(col) {
+      return col in ['classes', 'students', 'staff', 'staffPay', 'attendance', 'staffAtt', 'exams',
+                     'payments', 'feeMaster', 'txns', 'payroll', 'leaves', 'frontoffice', 'notices'];
+    }
+    function txnMod(type) { return type == 'income' ? 'inc' : 'exp'; }
+    function colMod(col, data) { return col == 'txns' ? txnMod(data.get('type', '')) : modOf(col); }
+
+    // Writes must name their author and their audit entry.
+    function stamped(sid) {
+      return request.resource.data.get('by', '') == uid()
+        && existsAfter(/databases/$(database)/documents/schools/$(sid)/audit/$(request.resource.data.get('_audit', 'none')));
+    }
+
+    // Field checks for the records that carry money or identity.
+    function validData(col, d) {
+      return (col != 'payments' || (d.amount is number && d.amount >= 0 && d.studentId is string && d.studentId.size() > 0))
+        && (col != 'txns' || (d.amount is number && d.amount >= 0 && d.type in ['income', 'expense']))
+        && (col != 'payroll' || (d.net is number && d.basic is number))
+        && (col != 'feeMaster' || (d.amount is number && d.amount >= 0))
+        && (col != 'students' || (d.admNo is string && d.first is string && d.last is string && d.classId is string))
+        && (col != 'staff' || (d.name is string && d.staffId is string))
+        && (col != 'exams' || (d.max is number && d.max > 0));
+    }
+
+    // ================= platform =================
+    match /platformAdmins/{adminId} {
+      allow read: if signedIn() && (adminId == uid() || isPlatform());
+      // Bootstrap: the platform owner registers themself with a verified email.
+      // Replace OWNER_EMAIL_HERE with the owner's email before publishing.
+      allow create: if signedIn() && adminId == uid()
+        && request.auth.token.email == 'OWNER_EMAIL_HERE'
+        && request.auth.token.email_verified == true
+        && request.resource.data.keys().hasOnly(['email', 'name', 'createdAt'])
+        && request.resource.data.email == request.auth.token.email;
+      allow update, delete: if false;
+    }
+
+    // ================= earlier classroom edition =================
+    // Its records sit in top-level collections. After these rules are published
+    // only the platform owner may read them (to import them); nobody may change them.
+    match /{legacyCol}/{docId} {
+      allow read: if isPlatform() && legacyCol in ['settings', 'branches', 'lookups', 'subjects', 'classes',
+        'students', 'staff', 'attendance', 'staffAtt', 'exams', 'payments', 'feeMaster', 'txns', 'payroll',
+        'leaves', 'frontoffice', 'notices', 'users', 'roles'];
+    }
+
+    match /schoolCodes/{code} {
+      allow get: if true;            // the login page resolves a school code before sign-in
+      allow list: if isPlatform();
+      allow create, update, delete: if isPlatform();
+    }
+
+    // ================= tenant =================
+    match /schools/{sid} {
+      allow get: if isPlatform() || (signedIn() && exists(memberPath(sid)));
+      allow list: if isPlatform();
+      allow create, update, delete: if isPlatform();
+
+      // ----- members (accounts) -----
+      match /members/{memberId} {
+        allow get: if isPlatform() || (signedIn() && memberId == uid()) || can(sid, 'usr', 'view');
+        allow list: if isPlatform() || can(sid, 'usr', 'view');
+
+        allow create: if isPlatform() || (
+          can(sid, 'usr', 'add')
+          && memberId != uid()
+          && request.resource.data.status in ['Active', 'Disabled']
+          && request.resource.data.role is string
+          && exists(/databases/$(database)/documents/schools/$(sid)/roles/$(request.resource.data.role))
+          && (request.resource.data.role != 'role-superadmin' || isSchoolSuper(sid))
+          && branchOk(sid, request.resource.data.get('branchId', 'all'))
+        );
+
+        allow update: if isPlatform()
+          // anyone may stamp their own last sign-in time
+          // anyone may stamp their own last sign-in time, and clear their own
+          // "must choose a password" flag (never set it, never touch anything else)
+          || (signedIn() && memberId == uid() && isMember(sid)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLogin', 'mustChange'])
+              && request.resource.data.get('mustChange', false) == false)
+          // user managers may change others, never themselves, never into or out of Super Admin
+          // unless they are a Super Admin
+          || (can(sid, 'usr', 'edit')
+              && memberId != uid()
+              && ((resource.data.role != 'role-superadmin' && request.resource.data.role != 'role-superadmin') || isSchoolSuper(sid))
+              && exists(/databases/$(database)/documents/schools/$(sid)/roles/$(request.resource.data.role))
+              && branchOk(sid, resource.data.get('branchId', 'all'))
+              && branchOk(sid, request.resource.data.get('branchId', 'all')));
+
+        allow delete: if isPlatform()
+          || (can(sid, 'usr', 'delete') && memberId != uid()
+              && (resource.data.role != 'role-superadmin' || isSchoolSuper(sid)));
+      }
+
+      // ----- username -> sign-in email map (read before sign-in) -----
+      // Only addresses of this school's own username domain may be stored, so
+      // a user manager cannot point a username at an outside account.
+      match /logins/{username} {
+        allow get: if true;
+        allow list: if isPlatform() || can(sid, 'usr', 'view');
+        allow create, update: if (isPlatform() || can(sid, 'usr', 'add') || can(sid, 'usr', 'edit'))
+          && request.resource.data.keys().hasOnly(['email'])
+          && request.resource.data.email is string
+          && request.resource.data.email.matches('^[a-z0-9._-]+@' + sid + '[.]schoolhub[.]app$');
+        allow delete: if isPlatform() || can(sid, 'usr', 'delete');
+      }
+
+      // ----- roles -----
+      match /roles/{roleId} {
+        allow read: if isPlatform() || isMember(sid);
+        allow create: if isPlatform() || (can(sid, 'usr', 'add') && roleId != 'role-superadmin');
+        allow update: if isPlatform() || (can(sid, 'usr', 'edit') && roleId != 'role-superadmin');
+        allow delete: if isPlatform() || (can(sid, 'usr', 'delete') && roleId != 'role-superadmin');
+      }
+
+      // ----- audit trail: append-only -----
+      match /audit/{entryId} {
+        allow read: if isPlatform() || can(sid, 'usr', 'view');
+        allow create: if (isMember(sid) || isPlatform())
+          && request.resource.data.uid == uid()
+          && request.resource.data.at == request.time
+          && request.resource.data.keys().hasOnly(['uid', 'username', 'action', 'col', 'docId', 'summary', 'at', 'branchId']);
+        allow update, delete: if false;
+      }
+
+      // ----- school data -----
+      match /{col}/{docId} {
+        allow read: if isPlatform() || (
+          isMember(sid) && col != 'members' && col != 'roles' && col != 'audit' && col != 'logins' && (
+            readableByAll(col)
+            // Income and expenses share one collection; either right lets a person read it.
+            // (Kept free of resource.data so that list queries can be proven.)
+            || (col == 'txns' && (can(sid, 'inc', 'view') || can(sid, 'exp', 'view'))
+                && branchOk(sid, resource.data.branchId))
+            || (col != 'txns' && can(sid, modOf(col), 'view')
+                && (!branched(col) || branchOk(sid, resource.data.branchId)))
+          )
+        );
+
+        allow create: if !(col in ['members', 'roles', 'audit', 'logins']) && (isPlatform() || (
+          can(sid, colMod(col, request.resource.data), 'add')
+          && (!branched(col) || branchOk(sid, request.resource.data.branchId))
+          && stamped(sid)
+          && validData(col, request.resource.data)
+        ));
+
+        allow update: if !(col in ['members', 'roles', 'audit', 'logins']) && (isPlatform() || (
+          can(sid, colMod(col, resource.data), 'edit')
+          && can(sid, colMod(col, request.resource.data), 'edit')
+          && (!branched(col) || (branchOk(sid, resource.data.branchId)
+                                 && branchOk(sid, request.resource.data.branchId)))
+          && stamped(sid)
+          && validData(col, request.resource.data)
+        ));
+
+        allow delete: if !(col in ['members', 'roles', 'audit', 'logins']) && (isPlatform() || (
+          can(sid, colMod(col, resource.data), 'delete')
+          && (!branched(col) || branchOk(sid, resource.data.branchId))
+        ));
+      }
+    }
+  }
+}

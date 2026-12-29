@@ -23,6 +23,15 @@ window.SCHOOLHUB_CONFIG = {
   platformName: "Al Manaal Modern School",
   tagline: "School management system · live practical",
   fixedSchoolCode: "ALMANAAL",            // one school: the sign-in form hides the school-code field
+  // Shortcut buttons on the sign-in page: pick a role, then type that account's password.
+  roleLogins: [
+    { role: "Super Admin", user: "superadmin" },
+    { role: "Admin", user: "admin" },
+    { role: "Principal", user: "principal" },
+    { role: "Accountant", user: "accountant" },
+    { role: "Teacher", user: "teacher" },
+    { role: "Receptionist", user: "reception" }
+  ],
   legacyImport: true,                     // owner console offers "Import classroom data"
   loginDomain: "schoolhub.app",
   sessionTimeoutMinutes: 30,

@@ -100,6 +100,7 @@ function gateHTML(mode){
    <div class="row" style="justify-content:space-between"><button type="button" class="linkish" id="ownerCreate">First time? Create the owner account</button><button type="button" class="linkish" id="forgot">Forgot password?</button></div></form></div>`;
   return brandPanel()+`<div class="gate-form-wrap"><form class="gate-card" id="loginForm" autocomplete="on">${tabs}<h2>Sign in</h2><p class="muted" style="margin:0">${CFG.fixedSchoolCode?"Use the username and password your school administrator gave you.":"Use your school code and the login your school administrator gave you."}</p>
    ${CFG.fixedSchoolCode?`<input type="hidden" name="code" value="${esc(CFG.fixedSchoolCode)}">`:fieldHTML({k:"code",label:"School code",req:true,ph:"e.g. ALMANAAL"},lastCode())}
+   ${(CFG.roleLogins||[]).length?`<div class="field"><label>Sign in as</label><div class="demo-btns role-pick">${CFG.roleLogins.map(r=>`<button type="button" data-user="${esc(r.user)}">${esc(r.role)}</button>`).join("")}</div></div>`:""}
    ${fieldHTML({k:"login",label:"Username or email",req:true})}
    <div class="field"><label for="f_pw">Password <span class="req">*</span></label><div class="pw-wrap"><input id="f_pw" name="pw" type="password" required autocomplete="current-password"><button type="button" class="pw-toggle" data-pwt="f_pw">Show</button></div></div>
    <label class="row" style="gap:8px;font-size:13px"><input type="checkbox" name="remember" id="f_remember"> Keep me signed in on this device</label>
@@ -115,7 +116,9 @@ function bindGate(mode){
   if(mode!=="login")return;
   const busy=(f,on)=>{const b=f.querySelector("[type=submit]");b.disabled=on;b.textContent=on?"Please wait…":"Sign in";};
   const lf=$("#loginForm");
-  if(lf)lf.onsubmit=async e=>{e.preventDefault();const fd=formData(e.target);busy(e.target,true);const m=await schoolLogin(fd.code,fd.login,fd.pw,!!fd.remember);busy(e.target,false);if(m)err(m);};
+  g.querySelectorAll(".role-pick [data-user]").forEach(b=>b.onclick=()=>{g.querySelectorAll(".role-pick button").forEach(x=>x.classList.toggle("on",x===b));const i=$("#f_login");i.value=b.dataset.user;err("");const p=$("#f_pw");p.value="";p.focus();});
+  if(lf)lf.onsubmit=async e=>{e.preventDefault();const fd=formData(e.target);
+    if(CFG.ownerEmail&&String(fd.login||"").trim().toLowerCase()===CFG.ownerEmail.toLowerCase()){err("This is the owner account: sign in on the Owner tab.");return;}busy(e.target,true);const m=await schoolLogin(fd.code,fd.login,fd.pw,!!fd.remember);busy(e.target,false);if(m)err(m);};
   const of=$("#ownerForm");
   if(of){of.onsubmit=async e=>{e.preventDefault();const fd=formData(e.target);busy(e.target,true);const m=await ownerLogin(fd.email,fd.pw);busy(e.target,false);if(m)err(m);};
     $("#ownerCreate").onclick=()=>ownerCreateModal();}

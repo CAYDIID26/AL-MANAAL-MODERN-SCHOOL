@@ -310,3 +310,5 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 /* ---------- smoother theme change ---------- */
 body,.panel,.kpi,.gate-card,.topbar,input,select,textarea{transition:background-color .2s ease,border-color .2s ease,color .2s ease}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.role-pick button{padding:9px 6px;font-weight:600}
+.role-pick button.on{color:var(--fg);box-shadow:inset 0 -2px 0 var(--gold)}

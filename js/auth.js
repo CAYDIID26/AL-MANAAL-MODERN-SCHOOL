@@ -83,7 +83,7 @@ function gate(){
   return false;
 }
 function brandPanel(){
-  return `<div class="gate-brand"><div class="gate-id"><img class="gate-logo" src="${DEFAULT_LOGO}" alt=""><div><h1>${esc(CFG.platformName||"SchoolHub")}</h1><div class="tag">${esc(CFG.tagline||"School management for every campus")}</div></div></div>
+  return `<div class="gate-brand"><button type="button" class="icon-btn theme-btn gate-theme" data-theme-toggle></button><div class="gate-id"><img class="gate-logo" src="${DEFAULT_LOGO}" alt=""><div><h1>${esc(CFG.platformName||"SchoolHub")}</h1><div class="tag">${esc(CFG.tagline||"School management for every campus")}</div></div></div>
    <div class="gate-news"><h3>Secure by design</h3>
     <div class="gn"><b>Each school's data is sealed off</b><span>The server checks every read and write against the school, the person's role and their branch.</span></div>
     <div class="gn"><b>Every change is recorded</b><span>An audit log keeps who changed what and when, and it cannot be edited.</span></div>
@@ -264,8 +264,8 @@ function renderPlatform(g){
   const list=sortBy(PLATFORM.schools,s=>s.name).filter(s=>!platQ||(s.name+" "+s.code).toLowerCase().includes(platQ.toLowerCase()));
   const all=PLATFORM.schools,act=all.filter(s=>s.status==="active").length;
   const byPlan=k=>all.filter(s=>s.plan===k).length;
-  g.innerHTML=`<div class="console-wrap"><header class="console-top"><div class="row" style="gap:12px"><img src="${DEFAULT_LOGO}" alt="" style="width:40px;height:40px"><div><div class="crumb">Platform console</div><h1 style="margin:0;font-family:var(--display);font-size:20px">${esc(CFG.platformName)}</h1></div></div>
-   <div class="row"><span class="muted mono" style="font-size:12.5px">${esc(AUTH_USER?AUTH_USER.email:"")}</span><button class="btn" id="platOut">Sign out</button></div></header>
+  g.innerHTML=`<div class="console-wrap"><header class="console-top"><div class="row" style="gap:12px"><img class="console-logo" src="${DEFAULT_LOGO}" alt=""><div><div class="crumb">Platform console</div><h1>${esc(CFG.platformName)}</h1></div></div>
+   <div class="row console-user"><span class="mono">${esc(AUTH_USER?AUTH_USER.email:"")}</span><button type="button" class="icon-btn theme-btn" data-theme-toggle></button><button class="btn" id="platOut">Sign out</button></div></header>
    <main class="content" style="max-width:1200px;margin:0 auto">
    <div class="kpis"><div class="kpi t-a"><span class="ic">${ico("fo")}</span><span class="k">Schools</span><span class="v">${all.length}</span><span class="s">${act} active · ${all.length-act} suspended</span></div>
     <div class="kpi t-b"><span class="ic">${ico("rep")}</span><span class="k">Basic / Standard / Premium</span><span class="v">${byPlan("basic")} / ${byPlan("standard")} / ${byPlan("premium")}</span><span class="s">Schools on each plan</span></div>

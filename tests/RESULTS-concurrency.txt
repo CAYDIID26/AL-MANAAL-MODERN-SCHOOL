@@ -1,0 +1,2 @@
+balance before=100.00 after=80.00 payments=20 receipts distinct=21 of 21
+CONCURRENCY PASS

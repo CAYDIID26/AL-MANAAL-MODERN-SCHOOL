@@ -1,0 +1,75 @@
+ n  | result |                                       name                                        | detail 
+----+--------+-----------------------------------------------------------------------------------+--------
+  1 | PASS   | 01 academic year created                                                          | 
+  2 | PASS   | 01b year ending before it starts is refused                                       | 
+  3 | PASS   | 02 campus created; count comes from the table (2)                                 | 
+  4 | PASS   | 03 classes created                                                                | 
+  5 | PASS   | 06 teachers assigned to classes                                                   | 
+  6 | PASS   | 04 student registered with admission number ADM-000001                            | 
+  7 | PASS   | 04b duplicate student (same name and birth date) refused                          | 
+  8 | PASS   | 05 guardian linked to student                                                     | 
+  9 | PASS   | 04c students cannot be deleted: a delete removes nothing (no delete right exists) | 
+ 10 | PASS   | 19a registrar cannot grant Super Admin                                            | 
+ 11 | PASS   | 19b teacher sees only students of the class she teaches (1 of 2)                  | 
+ 12 | PASS   | 07 attendance recorded (Late)                                                     | 
+ 13 | PASS   | 19c teacher cannot mark a class she does not teach                                | 
+ 14 | PASS   | 07b same student, same day twice refused                                          | 
+ 15 | PASS   | 08-09 exam created and marks entered                                              | 
+ 16 | PASS   | 09b score above the maximum refused                                               | 
+ 17 | PASS   | 09c marks locked after submission                                                 | 
+ 18 | PASS   | 09d teacher cannot approve results                                                | 
+ 19 | PASS   | 09e status cannot be changed by a direct update                                   | 
+ 20 | PASS   | 19d teacher cannot see another teacher's salary                                   | 
+ 21 | PASS   | 19e teacher sees her own salary only                                              | 
+ 22 | PASS   | 19f teacher cannot remove her own roles (delete removes nothing)                  | 
+ 23 | PASS   | 19f2 teacher cannot give herself a role                                           | 
+ 24 | PASS   | 09f parent sees no marks before approval and publishing                           | 
+ 25 | PASS   | 09g unapproved results cannot be published                                        | 
+ 26 | PASS   | 09h approved mark corrected with a reason                                         | 
+ 27 | PASS   | 09i correction kept in the audit log with old and new score                       | 
+ 28 | PASS   | 11 invoice posted with number INV-000001                                          | 
+ 29 | PASS   | 11b posted invoice lines cannot be changed (amount still 120)                     | 
+ 30 | PASS   | 12 partial payment recorded, receipt RC-000001                                    | 
+ 31 | PASS   | 13 outstanding balance is 120 - 50 = 70                                           | 
+ 32 | PASS   | 13b payment above the balance refused                                             | 
+ 33 | PASS   | 14 posted payment cannot be edited                                                | 
+ 34 | PASS   | 14b posted payment cannot be deleted                                              | 
+ 35 | PASS   | 14c accountant without approve right cannot reverse                               | 
+ 36 | PASS   | 15 expense recorded                                                               | 
+ 37 | PASS   | 16 financial summary: fees 50, expenses 15, net 35                                | 
+ 38 | PASS   | 16b net position 35                                                               | 
+ 39 | PASS   | 19g accountant cannot see health records                                          | 
+ 40 | PASS   | 19h accountant (Main) sees no North students                                      | 
+ 41 | PASS   | 19i parent sees only her linked child                                             | 
+ 42 | PASS   | 10 report card: 80% = grade B, visible to parent once published                   | 
+ 43 | PASS   | 10b parent sees the fee balance (70)                                              | 
+ 44 | PASS   | 10c parent sees the receipt                                                       | 
+ 45 | PASS   | 19j parent sees no staff and no audit log                                         | 
+ 46 | PASS   | 19k parent cannot write attendance                                                | 
+ 47 | PASS   | 19l student sees own record and own published marks                               | 
+ 48 | PASS   | 14d reversal restores the balance to 120; payment row kept as reversed            | 
+ 49 | PASS   | 14e reversed payment is still on record                                           | 
+ 50 | PASS   | 17 transfer keeps identity, marks, invoices; two enrollment rows                  | 
+ 51 | PASS   | 18 staff account deactivated                                                      | 
+ 52 | PASS   | 19m audit log records the changes                                                 | 
+ 53 | PASS   | 19n audit log cannot be edited                                                    | 
+ 54 | PASS   | 19o audit log cannot be deleted                                                   | 
+ 55 | PASS   | 19p admin cannot disable herself                                                  | 
+ 56 | PASS   | 20 dashboard counts come from the records (2 students, 2 campuses)                | 
+ 57 | PASS   | 17b teacher A no longer sees the transferred student                              | 
+ 58 | PASS   | 17c North campus admin now sees the transferred student                           | 
+ 59 | PASS   | 17d North admin cannot see Main campus payments                                   | 
+ 60 | PASS   | 18b deactivated teacher reads nothing                                             | 
+ 61 | PASS   | 18c deactivated account cannot sign in                                            | 
+ 62 | PASS   | 19q HR manager sees salaries                                                      | 
+ 63 | PASS   | 19r HR manager cannot see fee payments                                            | 
+ 64 | PASS   | 19s other school's Super Admin sees none of Al Manaal's records                   | 
+ 65 | PASS   | 19t other school cannot write into Al Manaal                                      | 
+ 66 | PASS   | 19u anonymous visitors read nothing                                               | 
+(66 rows)
+
+ passed | failed 
+--------+--------
+     66 |      0
+(1 row)
+

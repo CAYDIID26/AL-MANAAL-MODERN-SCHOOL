@@ -51,9 +51,9 @@ function passwordProblem(pw){
 }
 const loginEmail=(login,code)=>{login=String(login||"").trim().toLowerCase();return login.includes("@")?login:`${login}@${String(code).toLowerCase()}.${CFG.loginDomain}`;};
 const isSyntheticEmail=e=>String(e||"").endsWith("."+CFG.loginDomain);
-function authMessage(e){
+function authMessage(e,owner){
   const c=(e&&e.code)||"";
-  if(["auth/invalid-credential","auth/wrong-password","auth/user-not-found","auth/invalid-login-credentials","auth/invalid-email"].includes(c))return "Wrong school code, username or password.";
+  if(["auth/invalid-credential","auth/wrong-password","auth/user-not-found","auth/invalid-login-credentials","auth/invalid-email"].includes(c))return owner?"Wrong email or password.":(CFG.fixedSchoolCode?"Wrong username or password.":"Wrong school code, username or password.");
   if(c==="auth/too-many-requests")return "Too many attempts. This account is locked for a short while. Try again later or reset the password.";
   if(c==="auth/user-disabled")return "This login has been disabled.";
   if(c==="auth/network-request-failed")return "No connection. Check the internet and try again.";
@@ -154,7 +154,7 @@ async function resolveLogin(sid,login,code){
 const loginsRef=sid=>FS.collection("schools").doc(sid).collection("logins");
 async function ownerLogin(email,pw){
   try{await AUTH.setPersistence(firebase.auth.Auth.Persistence.SESSION);setCtx({type:"platform"});await AUTH.signInWithEmailAndPassword(String(email).trim(),pw);}
-  catch(e){setCtx(null);return authMessage(e);}
+  catch(e){setCtx(null);return authMessage(e,true);}
   return null;
 }
 function ownerCreateModal(){

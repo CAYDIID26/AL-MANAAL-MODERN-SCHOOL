@@ -87,6 +87,7 @@ const ROUTE_META={};NAV.forEach(n=>{if(n.id)ROUTE_META[n.id]={t:n.t,g:null};else
 const openGroups=new Set();
 function route(){const h=location.hash.slice(1);return ROUTE_META[h]?h:"dashboard";}
 const go=r=>{location.hash=r;};
+window.addEventListener("resize",()=>{const w=$("#modbar"),m=w&&w.querySelector(".modbar-in");if(m)m.onscroll&&m.onscroll();});
 window.addEventListener("hashchange",()=>{closeRail();const m=ROUTE_META[route()];if(m.gid){openGroups.clear();openGroups.add(m.gid);}render();window.scrollTo(0,0);});
 
 /* ---------- Modal & forms ---------- */
@@ -150,30 +151,80 @@ function lookupPage(kind,noun,intro,usedBy){
 }
 
 /* ---------- Shell ---------- */
+// Top navigation: one row of modules, one row of that module's pages.
+// The drawer (#nav) is the same menu for phones.
+const lastSub={};               // module -> page last opened in it
+const navGroups=()=>NAV.filter(n=>perm(n.id?"dashboard":n.g,"view"));
+const groupOf=r=>NAV.find(n=>n.id===r||(n.items&&n.items.some(([id])=>id===r)));
+const subIcon={"stu-details":"stu","stu-admission":"plus","fee-collect":"money","att-student":"att","exam-list":"exam","hr-staff":"hr","hr-payroll":"wallet","usr-users":"key","rep-finance":"rep"};
 function renderNav(r){
-  $("#nav").innerHTML=NAV.filter(n=>perm(n.id?"dashboard":n.g,"view")).map(n=>{
+  $("#nav").innerHTML=navGroups().map(n=>{
     if(n.id)return `<a href="#${n.id}" class="${n.id===r?"on":""}">${ico(n.i)}<span>${n.t}</span></a>`;
     const has=n.items.some(([id])=>id===r);const open=openGroups.has(n.g);
     return `<button class="grp ${has?"has-on":""}" data-g="${n.g}" aria-expanded="${open}">${ico(n.i)}<span>${n.t}</span>${ico("chev","chev")}</button>${open?`<div class="sub">${n.items.map(([id,t])=>`<a href="#${id}" class="${id===r?"on":""}">${t}</a>`).join("")}</div>`:""}`;
   }).join("");
   $("#nav").querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{const g=b.dataset.g;const was=openGroups.has(g);openGroups.clear();if(!was)openGroups.add(g);renderNav(route());});
 }
+function renderTopNav(r){
+  const cur=groupOf(r);
+  if(cur&&cur.g)lastSub[cur.g]=r;
+  const wrap=$("#modbar"),old=wrap.querySelector(".modbar-in"),keep=old?old.scrollLeft:0;
+  wrap.innerHTML=`<button type="button" class="mod-scroll l" aria-label="Scroll modules left" tabindex="-1">${ico("chev")}</button><div class="modbar-in">${navGroups().map(n=>{
+    const href=n.id||lastSub[n.g]||n.items[0][0];const on=n===cur;
+    return `<a href="#${href}" class="mod ${on?"on":""}" ${on?'aria-current="page"':""} data-mod="${n.g||n.id}">${ico(n.i)}<span>${n.t}</span></a>`;}).join("")}</div><button type="button" class="mod-scroll r" aria-label="Scroll modules right" tabindex="-1">${ico("chev")}</button>`;
+  const mb=wrap.querySelector(".modbar-in");mb.scrollLeft=keep;
+  const act=mb.querySelector(".mod.on");
+  if(act){const L=act.offsetLeft,R=L+act.offsetWidth;if(L<mb.scrollLeft+40||R>mb.scrollLeft+mb.clientWidth-40)mb.scrollLeft=Math.max(0,L-(mb.clientWidth-act.offsetWidth)/2);}
+  const edges=()=>{wrap.classList.toggle("can-l",mb.scrollLeft>4);wrap.classList.toggle("can-r",mb.scrollLeft+mb.clientWidth<mb.scrollWidth-4);};
+  mb.onscroll=edges;edges();
+  wrap.querySelector(".mod-scroll.l").onclick=()=>mb.scrollBy({left:-mb.clientWidth*.7,behavior:"smooth"});
+  wrap.querySelector(".mod-scroll.r").onclick=()=>mb.scrollBy({left:mb.clientWidth*.7,behavior:"smooth"});
+  const sb=$("#subbar");
+  if(!cur||!cur.items){sb.hidden=true;sb.innerHTML="";return;}
+  sb.hidden=false;
+  sb.innerHTML=`<div class="subbar-in"><span class="sub-mod">${ico(cur.i)}${esc(cur.t)}</span>${cur.items.map(([id,t])=>`<a href="#${id}" class="tab ${id===r?"on":""}" ${id===r?'aria-current="page"':""}>${subIcon[id]&&I[subIcon[id]]?ico(subIcon[id]):""}<span>${t}</span></a>`).join("")}</div>`;
+  const st=sb.querySelector(".tab.on");
+  if(st){const L=st.offsetLeft,R=L+st.offsetWidth;if(L<sb.scrollLeft||R>sb.scrollLeft+sb.clientWidth)sb.scrollLeft=L-80;}
+}
+// Things waiting for someone with the right to act on them.
+let notifOpen=false;
+function notifItems(){
+  const out=[];
+  if(perm("hr","view")){const n=B("leaves").filter(l=>l.status==="Pending").length;if(n)out.push({n,t:`leave request${n>1?"s":""} waiting for a decision`,href:"hr-leave",i:"hr"});}
+  if(perm("fo","view")){const n=B("frontoffice").filter(x=>x.kind==="enquiry"&&x.status!=="Converted"&&x.status!=="Closed").length;if(n)out.push({n,t:`open admission enquir${n>1?"ies":"y"}`,href:"fo-enquiry",i:"fo"});}
+  if(perm("fo","view")){const n=B("frontoffice").filter(x=>x.kind==="complaint"&&!/resolved|closed/i.test(x.status||"")).length;if(n)out.push({n,t:`open complaint${n>1?"s":""}`,href:"fo-complaints",i:"alert"});}
+  if(perm("com","view")){const wk=new Date(Date.now()-7*864e5).toISOString().slice(0,10);const n=B("notices").filter(x=>(x.date||"")>=wk).length;if(n)out.push({n,t:`notice${n>1?"s":""} this week`,href:"com-notices",i:"com"});}
+  return out;
+}
+function renderNotif(){
+  const el=$("#notif");if(!el)return;
+  if(!SESSION||MODE!=="school"){el.innerHTML="";return;}
+  const items=notifItems(),total=items.reduce((a,x)=>a+x.n,0);
+  el.innerHTML=`<button type="button" class="icon-btn notif-btn" id="notifBtn" aria-haspopup="true" aria-expanded="${notifOpen}" aria-label="Notifications${total?": "+total:""}" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>${total?`<span class="badge">${total>99?"99+":total}</span>`:""}</button>
+  ${notifOpen?`<div class="notif-menu" role="menu"><div class="um-h"><b>Notifications</b></div>${items.length?items.map(x=>`<a role="menuitem" href="#${x.href}">${ico(x.i)}<span><b>${x.n}</b> ${esc(x.t)}</span></a>`).join(""):`<div class="notif-empty">Nothing is waiting for you.</div>`}</div>`:""}`;
+  $("#notifBtn").onclick=e=>{e.stopPropagation();notifOpen=!notifOpen;renderNotif();};
+  el.querySelectorAll(".notif-menu a").forEach(a=>a.onclick=()=>{notifOpen=false;});
+}
+document.addEventListener("click",e=>{if(notifOpen&&!e.target.closest("#notif")){notifOpen=false;renderNotif();}});
 function render(){
   if(!gate())return;
   const r=route(),meta=ROUTE_META[r],st=settings();
   if(meta.gid&&!openGroups.size)openGroups.add(meta.gid);
   $("#brandName").textContent=st.name.length>40?st.name.slice(0,39)+"…":st.name;
   $("#brandSub").textContent="Session "+st.session;
+  $("#appName").textContent=st.name;
+  $("#appSession").textContent="Session "+st.session+(st.term?" · "+st.term:"");
   if($("#brandLogo").getAttribute("src")!==logo()){$("#brandLogo").src=logo();$("#topLogo").src=logo();}
-  renderNav(r);
+  renderNav(r);renderTopNav(r);
   const bl=branches();if(CUR!=="all"&&!bl.some(b=>b.id===CUR))CUR="main";
   const myB=SESSION&&SESSION.branchId&&SESSION.branchId!=="all"?SESSION.branchId:null;
   if(myB){CUR=myB;$("#branchSel").innerHTML=`<option value="${esc(myB)}">${esc(branchName(myB))}</option>`;$("#branchSel").disabled=true;}
   else {$("#branchSel").disabled=false;$("#branchSel").innerHTML=`<option value="all" ${CUR==="all"?"selected":""}>All branches</option>`+bl.map(b=>`<option value="${b.id}" ${b.id===CUR?"selected":""}>${esc(b.name)}</option>`).join("");}
-  renderUserChip();
+  renderUserChip();renderNotif();
   $("#modePill").textContent=SESSION&&SESSION.platform?"Platform support mode":"Live · "+(SCHOOL?(PLANS[SCHOOL.plan]||{}).name||"":"")+" plan";
   $("#pageTitle").textContent=meta.t;
-  $("#crumb").textContent=meta.g?`${meta.g} · ${CUR==="all"?"All branches":branchName(CUR)}`:`${st.name} · ${st.term}`;
+  $("#crumb").innerHTML=meta.g?`<b>${esc(meta.g)}</b><span class="sep">|</span>${esc(CUR==="all"?"All branches":branchName(CUR))}`:`<b>${esc(st.name)}</b><span class="sep">|</span>${esc(st.term||"")}`;
+  document.title=meta.t+" · "+st.name;
   $("#topActions").innerHTML="";
   const v=$("#view");
   if(!loaded.has("roles")||!loaded.has("settings")){v.innerHTML=`<div class="panel"><div class="empty"><strong>Opening the school register…</strong>Loading branches, classes, students and records.</div></div>`;return;}

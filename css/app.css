@@ -505,3 +505,5 @@ td,.kpi-v,.hs-v,.mono,.num{font-variant-numeric:tabular-nums}
 .app,.main{min-height:100dvh}
 @media (max-width:860px){.tab{min-height:38px}}
 @media (max-width:520px){.app-id{flex:1 1 0}.appbar .user-chip .user-btn{padding:2px}.appbar .user-chip .user-btn>span:not(:first-child),.appbar .user-chip .user-btn .u-txt{display:none}}
+.pagehead[hidden]{display:none}
+.pagehead[hidden]+main{padding-top:20px}

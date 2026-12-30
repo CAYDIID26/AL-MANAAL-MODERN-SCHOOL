@@ -224,6 +224,7 @@ function render(){
   $("#modePill").textContent=SESSION&&SESSION.platform?"Platform support mode":"Live · "+(SCHOOL?(PLANS[SCHOOL.plan]||{}).name||"":"")+" plan";
   $("#pageTitle").textContent=meta.t;
   $("#crumb").innerHTML=meta.g?`<b>${esc(meta.g)}</b><span class="sep">|</span>${esc(CUR==="all"?"All branches":branchName(CUR))}`:`<b>${esc(st.name)}</b><span class="sep">|</span>${esc(st.term||"")}`;
+  document.querySelector(".pagehead").hidden=(r==="dashboard");
   document.title=meta.t+" · "+st.name;
   $("#topActions").innerHTML="";
   const v=$("#view");

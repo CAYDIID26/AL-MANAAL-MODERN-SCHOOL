@@ -241,6 +241,7 @@ function render(){
 }
 document.querySelector(".branch-sel").addEventListener("click",()=>{if($("#branchSel").disabled&&SESSION)toast(`Your account (${SESSION.username}) works only in ${branchName(SESSION.branchId)}. Sign in as admin to switch between branches.`);});
 $("#branchSel").onchange=e=>{CUR=e.target.value;try{localStorage.setItem("schoolhub-branch-"+SCHOOL.id,CUR);}catch(x){}render();toast(CUR==="all"?"Showing all branches":"Switched to "+branchName(CUR));};
+$("#skipLink").onclick=()=>{const v=$("#view");v.setAttribute("tabindex","-1");v.focus();};
 $("#railSearch").onsubmit=e=>{e.preventDefault();stuFilter.q=$("#railQ").value;stuFilter.cls="";if(route()==="stu-details")render();else go("stu-details");};
 
 /* ---------- Keep what people type ----------

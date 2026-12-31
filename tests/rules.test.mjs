@@ -286,3 +286,19 @@ test("audit entries cannot be forged, oversized, edited or deleted", async () =>
   await assertFails(updateDoc(doc(as("super"), `schools/${SID}/audit/a1`), { summary: "changed" }));
   await assertFails(deleteDoc(doc(as("super"), `schools/${SID}/audit/a1`)));
 });
+
+test("a batch of 8 audited records (sample data size) stays within the rules' lookup limit", async () => {
+  const db = as("super");
+  const b = writeBatch(db);
+  for (let i = 0; i < 8; i++) {
+    const aid = "batch-a" + i;
+    b.set(doc(db, `schools/${SID}/audit/${aid}`), { uid: "super", username: "super", action: "create", col: "students", docId: "b" + i, summary: "", at: serverTimestamp(), branchId: "main" });
+    b.set(doc(db, `schools/${SID}/students/b${i}`), { admNo: "B" + i, first: "F", last: "L", classId: "c1", branchId: "main", by: "super", _audit: aid });
+  }
+  await assertSucceeds(b.commit());
+});
+
+test("session documents cannot be deleted, even by a Super Admin", async () => {
+  await assertFails(deleteDoc(doc(as("super"), `schools/${SID}/sessions/teacher_${T0}`)));
+  await assertFails(deleteDoc(doc(as("super"), `schools/${SID}/sessions/super_${T0}`)));
+});

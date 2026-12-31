@@ -167,26 +167,46 @@ function renderNav(r){
   }).join("");
   $("#nav").querySelectorAll("[data-g]").forEach(b=>b.onclick=()=>{const g=b.dataset.g;const was=openGroups.has(g);openGroups.clear();if(!was)openGroups.add(g);renderNav(route());});
 }
+// The bars are built once and then only updated, so they never jump: re-creating
+// them reset their scroll position, and the page then slid them back into place.
 function renderTopNav(r){
   const cur=groupOf(r);
   if(cur&&cur.g)lastSub[cur.g]=r;
-  const wrap=$("#modbar"),old=wrap.querySelector(".modbar-in"),keep=old?old.scrollLeft:0;
-  wrap.innerHTML=`<button type="button" class="mod-scroll l" aria-label="Scroll modules left" tabindex="-1">${ico("chev")}</button><div class="modbar-in">${navGroups().map(n=>{
-    const href=n.id||lastSub[n.g]||n.items[0][0];const on=n===cur;
-    return `<a href="#${href}" class="mod ${on?"on":""}" ${on?'aria-current="page"':""} data-mod="${n.g||n.id}">${ico(n.i)}<span>${n.t}</span></a>`;}).join("")}</div><button type="button" class="mod-scroll r" aria-label="Scroll modules right" tabindex="-1">${ico("chev")}</button>`;
-  const mb=wrap.querySelector(".modbar-in");mb.scrollLeft=keep;
-  const act=mb.querySelector(".mod.on");
-  if(act){const L=act.offsetLeft,R=L+act.offsetWidth;if(L<mb.scrollLeft+40||R>mb.scrollLeft+mb.clientWidth-40)mb.scrollLeft=Math.max(0,L-(mb.clientWidth-act.offsetWidth)/2);}
-  const edges=()=>{wrap.classList.toggle("can-l",mb.scrollLeft>4);wrap.classList.toggle("can-r",mb.scrollLeft+mb.clientWidth<mb.scrollWidth-4);};
-  mb.onscroll=edges;edges();
-  wrap.querySelector(".mod-scroll.l").onclick=()=>mb.scrollBy({left:-mb.clientWidth*.7,behavior:"smooth"});
-  wrap.querySelector(".mod-scroll.r").onclick=()=>mb.scrollBy({left:mb.clientWidth*.7,behavior:"smooth"});
+  const groups=navGroups(),wrap=$("#modbar");
+  const sig=groups.map(n=>n.g||n.id).join(",");
+  let mb=wrap.querySelector(".modbar-in");
+  if(!mb||wrap.dataset.sig!==sig){
+    const keep=mb?mb.scrollLeft:0;
+    wrap.innerHTML=`<button type="button" class="mod-scroll l" aria-label="Scroll modules left" tabindex="-1">${ico("chev")}</button><div class="modbar-in">${groups.map(n=>`<a href="#" class="mod" data-mod="${n.g||n.id}">${ico(n.i)}<span>${n.t}</span></a>`).join("")}</div><button type="button" class="mod-scroll r" aria-label="Scroll modules right" tabindex="-1">${ico("chev")}</button>`;
+    wrap.dataset.sig=sig;mb=wrap.querySelector(".modbar-in");mb.scrollLeft=keep;
+    const edges=()=>{wrap.classList.toggle("can-l",mb.scrollLeft>4);wrap.classList.toggle("can-r",mb.scrollLeft+mb.clientWidth<mb.scrollWidth-4);};
+    mb.onscroll=edges;wrap._edges=edges;
+    wrap.querySelector(".mod-scroll.l").onclick=()=>mb.scrollBy({left:-mb.clientWidth*.7,behavior:"smooth"});
+    wrap.querySelector(".mod-scroll.r").onclick=()=>mb.scrollBy({left:mb.clientWidth*.7,behavior:"smooth"});
+  }
+  let act=null;
+  groups.forEach((n,k)=>{const a=mb.children[k];const on=n===cur;
+    a.setAttribute("href","#"+(n.id||lastSub[n.g]||n.items[0][0]));a.classList.toggle("on",on);
+    if(on){a.setAttribute("aria-current","page");act=a;}else a.removeAttribute("aria-current");});
+  // Move the bar only when the chosen module is not fully in sight, and without animation.
+  revealIn(mb,act);
+  if(wrap._edges)wrap._edges();
   const sb=$("#subbar");
-  if(!cur||!cur.items){sb.hidden=true;sb.innerHTML="";return;}
+  if(!cur||!cur.items){sb.hidden=true;sb.innerHTML="";sb.dataset.g="";return;}
   sb.hidden=false;
-  sb.innerHTML=`<div class="subbar-in"><span class="sub-mod">${ico(cur.i)}${esc(cur.t)}</span>${cur.items.map(([id,t])=>`<a href="#${id}" class="tab ${id===r?"on":""}" ${id===r?'aria-current="page"':""}>${subIcon[id]&&I[subIcon[id]]?ico(subIcon[id]):""}<span>${t}</span></a>`).join("")}</div>`;
-  const st=sb.querySelector(".tab.on");
-  if(st){const L=st.offsetLeft,R=L+st.offsetWidth;if(L<sb.scrollLeft||R>sb.scrollLeft+sb.clientWidth)sb.scrollLeft=L-80;}
+  if(sb.dataset.g!==cur.g||!sb.firstChild){
+    sb.innerHTML=`<div class="subbar-in"><span class="sub-mod">${ico(cur.i)}${esc(cur.t)}</span>${cur.items.map(([id,t])=>`<a href="#${id}" class="tab" data-tab-id="${id}">${subIcon[id]&&I[subIcon[id]]?ico(subIcon[id]):""}<span>${t}</span></a>`).join("")}</div>`;
+    sb.dataset.g=cur.g;
+  }
+  let st=null;
+  sb.querySelectorAll(".tab").forEach(a=>{const on=a.dataset.tabId===r;a.classList.toggle("on",on);if(on){a.setAttribute("aria-current","page");st=a;}else a.removeAttribute("aria-current");});
+  revealIn(sb,st);
+}
+// Scrolls a bar just enough to show the chosen item fully, without animation.
+function revealIn(bar,el){
+  if(!bar||!el)return;const L=el.offsetLeft,R=L+el.offsetWidth,pad=28;
+  if(L<bar.scrollLeft+pad)bar.scrollTo({left:Math.max(0,L-pad),behavior:"instant"});
+  else if(R>bar.scrollLeft+bar.clientWidth-pad)bar.scrollTo({left:R-bar.clientWidth+pad,behavior:"instant"});
 }
 // Things waiting for someone with the right to act on them.
 let notifOpen=false;

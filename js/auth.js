@@ -44,11 +44,6 @@ const modName=m=>(MODS.find(x=>x[0]===m)||[0,m])[1];
 const initials=n=>String(n||"?").trim().split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
 const validUsername=u=>/^[a-z0-9._-]{3,30}$/.test(u);
 const validCode=c=>/^[A-Z0-9]{3,12}$/.test(c);
-function passwordProblem(pw){
-  if(String(pw).length<8)return "Use at least 8 characters for the password.";
-  if(!/[A-Za-z]/.test(pw)||!/[0-9]/.test(pw))return "Use both letters and numbers in the password.";
-  return null;
-}
 const loginEmail=(login,code)=>{login=String(login||"").trim().toLowerCase();return login.includes("@")?login:`${login}@${String(code).toLowerCase()}.${CFG.loginDomain}`;};
 const isSyntheticEmail=e=>String(e||"").endsWith("."+CFG.loginDomain);
 function authMessage(e,owner){
@@ -89,28 +84,29 @@ function brandPanel(){
     <div class="gn"><b>Every change is recorded</b><span>An audit log keeps who changed what and when, and it cannot be edited.</span></div>
     <div class="gn"><b>Sign-ins protected by Google</b><span>Passwords are stored by Firebase Authentication, with automatic lock-out after repeated failures.</span></div></div></div>`;
 }
+const gateNotice=()=>SEC.notice?`<div class="gate-note" role="status">${esc(SEC.notice)}</div>`:"";
 function gateHTML(mode){
   if(mode==="nocfg")return brandPanel()+`<div class="gate-form-wrap"><div class="gate-card"><h2>Setup needed</h2><p class="muted" style="margin:0">This copy of SchoolHub is not connected to a Firebase project yet. Add the project's web config to <span class="mono">js/config.js</span>.</p></div></div>`;
   if(mode==="wait")return brandPanel()+`<div class="gate-form-wrap"><div class="gate-card"><h2>Signing you in…</h2><p class="muted" style="margin:0">Checking your account and school.</p></div></div>`;
   const tabs=`<div class="tabs" role="tablist" style="margin:-6px -4px 4px"><button type="button" class="${loginTab==="school"?"on":""}" data-tab="school" role="tab">${CFG.fixedSchoolCode?"Staff & students":"School staff"}</button><button type="button" class="${loginTab==="owner"?"on":""}" data-tab="owner" role="tab">${CFG.fixedSchoolCode?"Owner":"Platform owner"}</button></div>`;
   if(loginTab==="owner")return brandPanel()+`<div class="gate-form-wrap"><form class="gate-card" id="ownerForm" autocomplete="on">${tabs}<h2>Owner sign in</h2><p class="muted" style="margin:0">For the company that runs ${esc(CFG.platformName)}: create and manage school accounts.</p>
-   ${fieldHTML({k:"email",label:"Email",type:"email",req:true},CFG.ownerEmail||"")}
+   ${fieldHTML({k:"email",label:"Email",type:"email",req:true,ac:"username",attrs:'autocapitalize="none" spellcheck="false"'})}
    <div class="field"><label for="f_pw">Password <span class="req">*</span></label><div class="pw-wrap"><input id="f_pw" name="pw" type="password" required autocomplete="current-password"><button type="button" class="pw-toggle" data-pwt="f_pw">Show</button></div></div>
-   <div class="err" id="gErr" role="alert"></div><button class="btn primary block" type="submit">Sign in</button>
+   ${gateNotice()}<div class="err" id="gErr" role="alert"></div><button class="btn primary block" type="submit">Sign in</button>
    <div class="row" style="justify-content:space-between"><button type="button" class="linkish" id="ownerCreate">First time? Create the owner account</button><button type="button" class="linkish" id="forgot">Forgot password?</button></div></form></div>`;
   return brandPanel()+`<div class="gate-form-wrap"><form class="gate-card" id="loginForm" autocomplete="on">${tabs}<h2>Sign in</h2><p class="muted" style="margin:0">${CFG.fixedSchoolCode?"Use the username and password your school administrator gave you.":"Use your school code and the login your school administrator gave you."}</p>
    ${CFG.fixedSchoolCode?`<input type="hidden" name="code" value="${esc(CFG.fixedSchoolCode)}">`:fieldHTML({k:"code",label:"School code",req:true,ph:"e.g. ALMANAAL"},lastCode())}
    ${(CFG.roleLogins||[]).length?`<div class="field"><label>Sign in as</label><div class="demo-btns role-pick">${CFG.roleLogins.map(r=>`<button type="button" data-user="${esc(r.user)}">${esc(r.role)}</button>`).join("")}</div></div>`:""}
-   ${fieldHTML({k:"login",label:"Username or email",req:true})}
+   ${fieldHTML({k:"login",label:"Username or email",req:true,ac:"username",attrs:'autocapitalize="none" spellcheck="false"'})}
    <div class="field"><label for="f_pw">Password <span class="req">*</span></label><div class="pw-wrap"><input id="f_pw" name="pw" type="password" required autocomplete="current-password"><button type="button" class="pw-toggle" data-pwt="f_pw">Show</button></div></div>
    <label class="row" style="gap:8px;font-size:13px"><input type="checkbox" name="remember" id="f_remember"> Keep me signed in on this device</label>
-   <div class="err" id="gErr" role="alert"></div>
+   ${gateNotice()}<div class="err" id="gErr" role="alert"></div>
    <button class="btn primary block" type="submit">Sign in</button>
    <button type="button" class="linkish" id="forgot" style="align-self:flex-start">Forgot password?</button></form></div>`;
 }
 function bindGate(mode){
   const g=$("#gate");
-  g.querySelectorAll("[data-pwt]").forEach(b=>b.onclick=()=>{const i=$("#"+b.dataset.pwt);i.type=i.type==="password"?"text":"password";b.textContent=i.type==="password"?"Show":"Hide";});
+  bindPwButtons(g);
   g.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{loginTab=b.dataset.tab;gateMode=null;gate();});
   const err=m=>{const e=$("#gErr");if(e)e.textContent=m||"";};
   if(mode!=="login")return;
@@ -118,9 +114,11 @@ function bindGate(mode){
   const lf=$("#loginForm");
   g.querySelectorAll(".role-pick [data-user]").forEach(b=>b.onclick=()=>{g.querySelectorAll(".role-pick button").forEach(x=>x.classList.toggle("on",x===b));const i=$("#f_login");i.value=b.dataset.user;err("");const p=$("#f_pw");p.value="";p.focus();});
   if(lf)lf.onsubmit=async e=>{e.preventDefault();const fd=formData(e.target);
-    if(CFG.ownerEmail&&String(fd.login||"").trim().toLowerCase()===CFG.ownerEmail.toLowerCase()){err("This is the owner account: sign in on the Owner tab.");return;}busy(e.target,true);const m=await schoolLogin(fd.code,fd.login,fd.pw,!!fd.remember);busy(e.target,false);if(m)err(m);};
+    if(CFG.ownerEmail&&String(fd.login||"").trim().toLowerCase()===CFG.ownerEmail.toLowerCase()){err("This is the owner account: sign in on the Owner tab.");return;}const w=failWait();if(w){err(`Too many failed attempts on this device. Wait ${w} seconds, then try again.`);const pf=$("#f_pw");if(pf)pf.value="";return;}
+    SEC.notice="";busy(e.target,true);const m=await schoolLogin(fd.code,fd.login,fd.pw,!!fd.remember);busy(e.target,false);if(m){err(m);const p=$("#f_pw");if(p)p.value="";}};
   const of=$("#ownerForm");
-  if(of){of.onsubmit=async e=>{e.preventDefault();const fd=formData(e.target);busy(e.target,true);const m=await ownerLogin(fd.email,fd.pw);busy(e.target,false);if(m)err(m);};
+  if(of){of.onsubmit=async e=>{e.preventDefault();const fd=formData(e.target);const w=failWait();if(w){err(`Too many failed attempts on this device. Wait ${w} seconds, then try again.`);const pf=$("#f_pw");if(pf)pf.value="";return;}
+    SEC.notice="";busy(e.target,true);const m=await ownerLogin(fd.email,fd.pw);busy(e.target,false);if(m){err(m);const p=$("#f_pw");if(p)p.value="";}};
     $("#ownerCreate").onclick=()=>ownerCreateModal();}
   const fg=$("#forgot");
   if(fg)fg.onclick=async()=>{
@@ -140,9 +138,9 @@ async function schoolLogin(code,login,pw,remember){
   catch(e){return authMessage(e);}
   try{
     await AUTH.setPersistence(remember?firebase.auth.Auth.Persistence.LOCAL:firebase.auth.Auth.Persistence.SESSION);
-    setCtx({type:"school",sid,code});try{localStorage.setItem("schoolhub-code",code);}catch(e){}
+    setCtx({type:"school",sid,code,remember:!!remember});try{localStorage.setItem("schoolhub-code",code);}catch(e){}
     await AUTH.signInWithEmailAndPassword(await resolveLogin(sid,login,code),pw);
-  }catch(e){setCtx(null);return authMessage(e);}
+  }catch(e){setCtx(null);if(String(e.code||"").startsWith("auth/")&&e.code!=="auth/network-request-failed")noteFail();return authMessage(e);}
   return null;
 }
 // A username maps to its sign-in email through /schools/{sid}/logins/{username}
@@ -157,13 +155,13 @@ async function resolveLogin(sid,login,code){
 const loginsRef=sid=>FS.collection("schools").doc(sid).collection("logins");
 async function ownerLogin(email,pw){
   try{await AUTH.setPersistence(firebase.auth.Auth.Persistence.SESSION);setCtx({type:"platform"});await AUTH.signInWithEmailAndPassword(String(email).trim(),pw);}
-  catch(e){setCtx(null);return authMessage(e,true);}
+  catch(e){setCtx(null);if(String(e.code||"").startsWith("auth/")&&e.code!=="auth/network-request-failed")noteFail();return authMessage(e,true);}
   return null;
 }
 function ownerCreateModal(){
   if(!CFG.ownerEmail){toast("Set ownerEmail in js/config.js first.");return;}
   modal({title:"Create the owner account",branched:false,saveLabel:"Create account",body:`<p class="muted" style="margin-top:0">Only <b>${esc(CFG.ownerEmail)}</b> can become the platform owner. After creating the account, open the verification email, then sign in.</p><div class="form-grid">${pwField("opw","Password")}${pwField("opw2","Confirm password")}</div>`,
-    onSave:async fd=>{const p=passwordProblem(fd.opw);if(p){toast(p);return false;}if(fd.opw!==fd.opw2){toast("The passwords do not match.");return false;}
+    onSave:async fd=>{const p=passwordProblem(fd.opw,"owner");if(p){toast(p);return false;}if(fd.opw!==fd.opw2){toast("The passwords do not match.");return false;}
       try{const a=secondaryAuth();const cred=await a.createUserWithEmailAndPassword(CFG.ownerEmail,fd.opw);await cred.user.sendEmailVerification();await a.signOut();
         toast("Account created. Check your email and click the verification link, then sign in.");return true;}
       catch(e){toast(authMessage(e));return false;}}});
@@ -183,8 +181,9 @@ async function onAuth(user){
     if(ctx.type==="platform"){
       if(!IS_PLATFORM)await claimOwner(user);
       if(!IS_PLATFORM)return;
-      enterPlatform();
-    }else if(ctx.type==="support"&&IS_PLATFORM){await enterSchool(ctx.sid,true);}
+      if(!await startServerSession("platform"))return;
+      clearFails();enterPlatform();
+    }else if(ctx.type==="support"&&IS_PLATFORM){if(!await startServerSession("platform"))return;await enterSchool(ctx.sid,true);}
     else if(ctx.type==="school"){await enterSchool(ctx.sid,false);}
     else await signOut();
   }catch(e){console.error(e);await signOut(friendlyError(e));}
@@ -209,32 +208,33 @@ async function enterSchool(sid,asPlatform){
     if(!m.exists){await signOut("This login is not part of that school.");return;}
     SESSION={id:m.id,...m.data()};
     if(SESSION.status!=="Active"){await signOut("Your account has been disabled. Ask your school administrator.");return;}
+    if(!await startServerSession("school",sid))return;
     FS.collection("schools").doc(sid).collection("members").doc(AUTH_USER.uid).update({lastLogin:new Date().toISOString()}).catch(()=>{});
   }
   const mb=myBranch();let saved=null;try{saved=localStorage.getItem("schoolhub-branch-"+sid);}catch(e){}
   CUR=mb||saved||"all";
-  MODE="school";openGroups.clear();startListeners();lastActive=Date.now();
+  MODE="school";openGroups.clear();startListeners();
   if(location.hash&&location.hash!=="#dashboard")location.hash="dashboard";else render();
   toast(asPlatform?`Support mode: ${SCHOOL.name}`:`Welcome, ${SESSION.name||SESSION.username}`);
 }
 function enterPlatform(){
-  MODE="platform";lastActive=Date.now();stopListeners();SCHOOL=null;SESSION=null;
+  MODE="platform";stopListeners();SCHOOL=null;SESSION=null;
   if(PLATFORM.unsub)PLATFORM.unsub();
   PLATFORM.unsub=FS.collection("schools").onSnapshot(s=>{PLATFORM.schools=s.docs.map(d=>({id:d.id,...d.data()}));if(MODE==="platform")render();},e=>toast(friendlyError(e)));
   render();
 }
-async function signOut(msg){
-  stopListeners();if(PLATFORM.unsub){PLATFORM.unsub();PLATFORM.unsub=null;}
+// reason: "signout" (the person chose to), "expired", "admin", "none" (already ended) or,
+// by default, a sign-out the app started (disabled account and the like).
+async function signOut(msg,reason){
+  reason=reason||(msg?"system":"signout");
+  try{await secBeforeSignOut(reason==="system"?"signout-silent":reason);}catch(e){}
+  SEC.notice=msg&&msg!=="You have signed out."?msg:"";
+  stopListeners();if(typeof AUDIT!=="undefined")AUDIT.rows=null;if(PLATFORM.unsub){PLATFORM.unsub();PLATFORM.unsub=null;}
   SESSION=null;SCHOOL=null;IS_PLATFORM=false;showMenu=false;setCtx(null);$("#modalRoot").innerHTML="";
   try{await AUTH.signOut();}catch(e){}
-  MODE="auth";gateMode=null;history.replaceState(null,"","#dashboard");render();if(msg)toast(msg);
+  MODE="auth";gateMode=null;history.replaceState(null,"","#dashboard");render();if(msg&&!SEC.notice)toast(msg);
 }
 const logout=signOut;
-
-/* ---------- Idle sign-out ---------- */
-let lastActive=Date.now();
-["pointerdown","keydown","touchstart","scroll"].forEach(ev=>document.addEventListener(ev,()=>{lastActive=Date.now();},{passive:true,capture:true}));
-setInterval(()=>{const lim=(CFG.sessionTimeoutMinutes||30)*60000;if((MODE==="school"||MODE==="platform")&&Date.now()-lastActive>lim)signOut(`You were signed out after ${CFG.sessionTimeoutMinutes||30} minutes without activity.`);},30000);
 
 /* ---------- User menu ---------- */
 function renderUserChip(){
@@ -242,22 +242,28 @@ function renderUserChip(){
   const login=SESSION.platform?(AUTH_USER&&AUTH_USER.email):(SESSION.email&&!isSyntheticEmail(SESSION.email)?SESSION.email:SESSION.username);
   el.innerHTML=`<button class="user-btn" id="userBtn" aria-haspopup="true" aria-expanded="${showMenu}"><span class="avatar">${esc(initials(SESSION.name))}</span><span><span class="un">${esc(SESSION.name)}</span><span class="ur">${esc(roleName())}</span></span></button>
   ${showMenu?`<div class="user-menu" role="menu"><div class="um-h"><b>${esc(SESSION.name)}</b><span class="mono">${esc(login||"")}</span> · ${esc(roleName())}<br>${esc(SCHOOL?SCHOOL.name+" ("+SCHOOL.code+")":"")}<br>${esc(SESSION.branchId&&SESSION.branchId!=="all"?branchName(SESSION.branchId):"All branches")}</div>
-   ${SESSION.platform?`<button id="umBack" role="menuitem">Back to platform console</button>`:`<button id="umPw" role="menuitem">Change password</button>`}<button id="umOut" role="menuitem">Sign out</button></div>`:""}`;
+   ${SESSION.platform?`<button id="umBack" role="menuitem">Back to platform console</button>`:`<button id="umPw" role="menuitem">Change password</button>`}<button id="umDev" role="menuitem">My devices</button><button id="umOut" role="menuitem">Sign out</button></div>`:""}`;
   $("#userBtn").onclick=e=>{e.stopPropagation();showMenu=!showMenu;renderUserChip();};
   if(showMenu){
-    $("#umOut").onclick=()=>signOut("You have signed out.");
+    $("#umOut").onclick=()=>signOut("You have signed out.","signout");
+    $("#umDev").onclick=()=>{showMenu=false;renderUserChip();devicesModal();};
     const pw=$("#umPw");if(pw)pw.onclick=()=>{showMenu=false;renderUserChip();changePwModal();};
     const bk=$("#umBack");if(bk)bk.onclick=()=>{showMenu=false;setCtx({type:"platform"});enterPlatform();};
   }
 }
 document.addEventListener("click",e=>{if(showMenu&&!e.target.closest("#userChip")){showMenu=false;renderUserChip();}});
 function pwField(k,label){return `<div class="field"><label for="f_${k}">${label} <span class="req">*</span></label><div class="pw-wrap"><input id="f_${k}" name="${k}" type="password" required autocomplete="new-password"><button type="button" class="pw-toggle" data-pwt="f_${k}">Show</button></div></div>`;}
-function bindPwToggles(){document.querySelectorAll("#modalRoot [data-pwt]").forEach(b=>b.onclick=()=>{const i=$("#"+b.dataset.pwt);i.type=i.type==="password"?"text":"password";b.textContent=i.type==="password"?"Show":"Hide";});}
+// Show / hide password: the field is a password field by default and goes back to one when hidden.
+function bindPwButtons(root){root.querySelectorAll("[data-pwt]").forEach(b=>{b.setAttribute("aria-label","Show password");b.setAttribute("aria-pressed","false");b.onclick=()=>{const i=$("#"+b.dataset.pwt);const show=i.type==="password";i.type=show?"text":"password";b.textContent=show?"Hide":"Show";b.setAttribute("aria-pressed",String(show));b.setAttribute("aria-label",show?"Hide password":"Show password");i.focus();};});}
+function bindPwToggles(){bindPwButtons($("#modalRoot"));}
 function changePwModal(){
-  modal({title:"Change your password",branched:false,free:true,saveLabel:"Change password",body:`<div class="form-grid">${pwField("cur","Current password")}<div></div>${pwField("pw","New password")}${pwField("pw2","Confirm new password")}</div><p class="muted" style="font-size:12.5px;margin-bottom:0">At least 8 characters, with letters and numbers.</p>`,
-   onSave:async fd=>{const p=passwordProblem(fd.pw);if(p){toast(p);return false;}if(fd.pw!==fd.pw2){toast("The new passwords do not match.");return false;}
-     try{const u=AUTH.currentUser;await u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,fd.cur));await u.updatePassword(fd.pw);toast("Password changed");return true;}
-     catch(e){toast(e.code==="auth/invalid-credential"||e.code==="auth/wrong-password"?"The current password is wrong.":authMessage(e));return false;}}});
+  modal({title:"Change your password",branched:false,free:true,saveLabel:"Change password",body:`<div class="form-grid">${pwField("cur","Current password").replace('autocomplete="new-password"','autocomplete="current-password"')}<div></div>${pwField("pw","New password")}${pwField("pw2","Confirm new password")}</div><p class="muted" style="font-size:12.5px;margin-bottom:0">${PW_HINT} Your other devices are signed out when you change it.</p>`,
+   onSave:async fd=>{const p=passwordProblem(fd.pw,SESSION&&SESSION.username);if(p){toast(p);return false;}if(fd.pw!==fd.pw2){toast("The new passwords do not match.");return false;}if(fd.pw===fd.cur){toast("Choose a password different from the current one.");return false;}
+     try{const u=AUTH.currentUser;await u.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(u.email,fd.cur));await u.updatePassword(fd.pw);
+       await secRebind("reauth");
+       try{await FS.collection("schools").doc(SCHOOL.id).collection("members").doc(u.uid).update({revokedBefore:SEC.authTime});}catch(e){console.warn(e.code||e);}
+       secAudit("password_change","Changed own password; other devices signed out",true);toast("Password changed. Your other devices are signed out.");return true;}
+     catch(e){if(e.code==="auth/invalid-credential"||e.code==="auth/wrong-password")secAudit("password_change","Wrong current password when changing the password",false);toast(e.code==="auth/invalid-credential"||e.code==="auth/wrong-password"?"The current password is wrong.":authMessage(e));return false;}}});
   bindPwToggles();
 }
 
@@ -346,19 +352,20 @@ function mustChangeHTML(){
    <p class="muted" style="margin:0">Welcome, <b>${esc(SESSION.name||SESSION.username)}</b>. You signed in with a password someone gave you. Choose your own now: only you will know it.</p>
    <div class="field"><label for="f_npw">New password <span class="req">*</span></label><div class="pw-wrap"><input id="f_npw" name="npw" type="password" required autocomplete="new-password"><button type="button" class="pw-toggle" data-pwt="f_npw">Show</button></div></div>
    <div class="field"><label for="f_npw2">Confirm new password <span class="req">*</span></label><div class="pw-wrap"><input id="f_npw2" name="npw2" type="password" required autocomplete="new-password"><button type="button" class="pw-toggle" data-pwt="f_npw2">Show</button></div></div>
-   <p class="muted" style="font-size:12.5px;margin:0">At least 8 characters, with letters and numbers.</p>
+   <p class="muted" style="font-size:12.5px;margin:0">${PW_HINT}</p>
    <div class="err" id="gErr" role="alert"></div><button class="btn primary block" type="submit">Save and continue</button>
    <button type="button" class="linkish" id="mcOut" style="align-self:flex-start">Sign out</button></form></div>`;
 }
 function bindMustChange(){
   const g=$("#gate");
-  g.querySelectorAll("[data-pwt]").forEach(b=>b.onclick=()=>{const i=$("#"+b.dataset.pwt);i.type=i.type==="password"?"text":"password";b.textContent=i.type==="password"?"Show":"Hide";});
-  $("#mcOut").onclick=()=>signOut("You have signed out.");
+  bindPwButtons(g);
+  $("#mcOut").onclick=()=>signOut("You have signed out.","signout");
   $("#mcForm").onsubmit=async e=>{e.preventDefault();const fd=formData(e.target);const err=m=>{$("#gErr").textContent=m||"";};
-    const p=passwordProblem(fd.npw);if(p){err(p);return;}if(fd.npw!==fd.npw2){err("The passwords do not match.");return;}
+    const p=passwordProblem(fd.npw,SESSION&&SESSION.username);if(p){err(p);return;}if(fd.npw!==fd.npw2){err("The passwords do not match.");return;}
     const b=e.target.querySelector("[type=submit]");b.disabled=true;b.textContent="Saving…";
-    try{await AUTH.currentUser.updatePassword(fd.npw);
+    try{await AUTH.currentUser.updatePassword(fd.npw);await secRebind("reauth");
       await FS.collection("schools").doc(SCHOOL.id).collection("members").doc(AUTH_USER.uid).update({mustChange:false});
+      secAudit("password_set","Chose own password at first sign-in",true);
       SESSION={...SESSION,mustChange:false};gateMode=null;render();toast("Password saved. Welcome!");}
     catch(x){b.disabled=false;b.textContent="Save and continue";
       if(x.code==="auth/requires-recent-login"){await signOut("For your safety, sign in again, then choose your password.");return;}
@@ -465,11 +472,13 @@ VIEWS["usr-users"]=v=>{
    <td class="mono">${esc(u.username)}${u.email&&!isSyntheticEmail(u.email)?`<div class="muted" style="font-size:11.5px">${esc(u.email)}</div>`:""}</td><td><span class="chip ${u.role==="role-superadmin"?"warn":"neutral"}">${esc((byId("roles",u.role)||{}).name||"No role")}</span></td>
    <td>${esc(u.branchId&&u.branchId!=="all"?branchName(u.branchId):"All branches")}</td><td class="mono muted">${u.lastLogin?new Date(u.lastLogin).toLocaleString([],{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}):"Never"}</td>
    <td><span class="chip ${u.status==="Disabled"?"neutral":"ok"}">${esc(u.status||"Active")}</span></td>
-   <td style="white-space:nowrap;text-align:right"><button class="btn sm" data-ue="${u.id}" ${me?"disabled":lock(false)}>Edit</button> <button class="btn sm" data-up="${u.id}" ${lock(false)}>Password</button> <button class="btn sm ghost" data-ud="${u.id}" ${me?"disabled":lock(false,"delete")}>Remove</button></td></tr>`;}).join("")}</tbody></table></div>`}</div>`;
+   <td style="white-space:nowrap;text-align:right"><button class="btn sm" data-ue="${u.id}" ${me?"disabled":lock(false)}>Edit</button> <button class="btn sm" data-up="${u.id}" ${lock(false)}>Password</button> <button class="btn sm" data-uso="${u.id}" ${me?"disabled":lock(false)} title="End all of this person's sessions now">Sign out</button> <button class="btn sm ghost" data-ud="${u.id}" ${me?"disabled":lock(false,"delete")}>Remove</button></td></tr>`;}).join("")}</tbody></table></div>`}</div>`;
   $("#uQ").oninput=e=>{usrFilter.q=e.target.value;const p=e.target.selectionStart;render();const el=$("#uQ");el.focus();el.setSelectionRange(p,p);};
   $("#uR").onchange=e=>{usrFilter.role=e.target.value;render();};
   v.querySelectorAll("[data-ue]").forEach(b=>b.onclick=()=>userForm(byId("users",b.dataset.ue)));
   v.querySelectorAll("[data-up]").forEach(b=>b.onclick=()=>{const u=byId("users",b.dataset.up);if(SESSION&&u.id===SESSION.id)changePwModal();else resetPw(u);});
+  v.querySelectorAll("[data-uso]").forEach(b=>b.onclick=()=>{const u=byId("users",b.dataset.uso);
+    confirmBox("Sign "+u.username+" out everywhere?",`${esc(u.name)} is signed out on every phone and computer straight away and must sign in again.`,"Sign out everywhere",async()=>{await S.set("users",u.id,{...u,revokedBefore:Math.floor(Date.now()/1000)});await secAudit("admin_signout",`Signed ${u.username} out of all devices`,true);},false);});
   v.querySelectorAll("[data-ud]").forEach(b=>b.onclick=()=>{const u=byId("users",b.dataset.ud);if(lastSuper(u)){toast("Keep at least one active Super Admin.");return;}
     confirmBox("Remove "+u.username+"?",`${esc(u.name)} will no longer be able to sign in to ${esc(SCHOOL.name)}. Their past changes stay in the audit log.`,"Remove user",async()=>{await S.del("users",u.id);await dropLogin(u);},false);});
 };
@@ -485,7 +494,7 @@ function userForm(u){
    ${fieldHTML({k:"role",label:"Role",type:"select",req:true,opts:[["","— Select role —"]].concat(roles.map(r=>[r.id,r.name]))},u.role)}${fieldHTML({k:"branchId",label:"Branch",type:"select",opts:branchOpts},u.branchId||"all")}
    ${fieldHTML({k:"staffId",label:"Linked staff record",type:"select",opts:[["","— None —"]].concat(sortBy(D.staff,s=>s.name).map(s=>[s.id,`${s.name} (${s.staffId})`]))},u.staffId)}${fieldHTML({k:"phone",label:"Phone",type:"tel"},u.phone)}
    ${fieldHTML({k:"status",label:"Status",type:"select",opts:["Active","Disabled"]},u.status)}<div></div>
-   ${isNew?pwField("pw","Password")+pwField("pw2","Confirm password")+`<label class="full row" style="gap:8px;font-size:13px"><input type="checkbox" name="mustChange" checked> Ask them to choose their own password the first time they sign in</label><p class="full muted" style="font-size:12.5px;margin:0">At least 8 characters with letters and numbers. Give it to the person privately.</p>`:""}</div>`,
+   ${isNew?pwField("pw","Password")+pwField("pw2","Confirm password")+`<label class="full row" style="gap:8px;font-size:13px"><input type="checkbox" name="mustChange" checked> Ask them to choose their own password the first time they sign in</label><p class="full muted" style="font-size:12.5px;margin:0">${PW_HINT} Give it to the person privately; they choose their own at first sign-in.</p>`:""}</div>`,
    onSave:async fd=>{
      if(!fd.role){toast("Choose a role.");return false;}
      if(!isNew&&lastSuper(u)&&(fd.status==="Disabled"||fd.role!==u.role)){toast("Keep at least one active Super Admin.");return false;}
@@ -493,7 +502,7 @@ function userForm(u){
      const un=String(fd.username||"").trim().toLowerCase();
      if(!validUsername(un)){toast("Usernames use 3–30 lowercase letters, digits, dots, dashes or underscores.");return false;}
      if(D.users.some(x=>x.username===un)){toast("That username is already taken in this school.");return false;}
-     const p=passwordProblem(fd.pw);if(p){toast(p);return false;}if(fd.pw!==fd.pw2){toast("The two passwords do not match.");return false;}
+     const p=passwordProblem(fd.pw,un);if(p){toast(p);return false;}if(fd.pw!==fd.pw2){toast("The two passwords do not match.");return false;}
      const email=fd.email?String(fd.email).trim().toLowerCase():loginEmail(un,SCHOOL.code);
      let newUid;
      try{const sa=secondaryAuth();const cred=await sa.createUserWithEmailAndPassword(email,fd.pw);newUid=cred.user.uid;await sa.signOut();}
@@ -511,8 +520,8 @@ function resetPw(u){
   if(!perm("usr","add")||!perm("usr","delete")){toast("Setting a new password needs the Add and Delete rights in Users & Roles.");return;}
   modal({title:"New password for "+u.username,branched:false,saveLabel:"Set new password",body:`<p style="margin-top:0">${esc(u.name)} keeps the same username, role and branch. They sign in with the password you set here and then choose their own.</p>
    <div class="form-grid">${pwField("pw","New password")}${pwField("pw2","Confirm new password")}</div>`,
-   onSave:async fd=>{const p=passwordProblem(fd.pw);if(p){toast(p);return false;}if(fd.pw!==fd.pw2){toast("The passwords do not match.");return false;}
-     try{await replaceLogin(u,fd.pw);toast(`New password set. ${signInHint(u.username)}`);return true;}
+   onSave:async fd=>{const p=passwordProblem(fd.pw,u.username);if(p){toast(p);return false;}if(fd.pw!==fd.pw2){toast("The passwords do not match.");return false;}
+     try{await replaceLogin(u,fd.pw);secAudit("password_reset",`Set a new first password for ${u.username}; their old login no longer works`,true);toast(`New password set. ${signInHint(u.username)}`);return true;}
      catch(e){console.error(e);toast(e.code&&String(e.code).startsWith("auth/")?authMessage(e):friendlyError(e));return false;}}});
   bindPwToggles();
 }
@@ -541,7 +550,7 @@ function bulkUsersModal(){
   modal({title:"Add many users",branched:false,wide:true,saveLabel:"Create accounts",body:`<p style="margin-top:0">Paste one person per line: <span class="mono">Full name, username</span>. Leave out the username and one is made from the name. Everyone gets the same first password and chooses their own at first sign-in.</p>
    <div class="form-grid"><div class="field full"><label for="f_lines">People <span class="req">*</span></label><textarea id="f_lines" name="lines" rows="8" class="mono" placeholder="Hodan Ali Farah, hodan.ali&#10;Abdirahman Yusuf, abdirahman.y&#10;Sahra Mohamed"></textarea></div>
    ${fieldHTML({k:"role",label:"Role",type:"select",req:true,opts:[["","— Select role —"]].concat(roles.map(r=>[r.id,r.name]))})}${fieldHTML({k:"branchId",label:"Branch",type:"select",opts:branchOpts},CUR==="all"?(myB||"all"):CUR)}
-   ${fieldHTML({k:"pw",label:"First password (same for all)",req:true,ph:"e.g. Manaal2027"})}<div class="field"><label>&nbsp;</label><div class="muted" style="font-size:12.5px">At least 8 characters with letters and numbers.</div></div>
+   ${pwField("pw","First password (same for all)")}<div class="field"><label>&nbsp;</label><div class="muted" style="font-size:12.5px">${PW_HINT} Everyone must choose their own at first sign-in.</div></div>
    <div class="full" id="bulkOut"></div></div>`,
    onSave:async fd=>{
      if(!fd.role){toast("Choose a role.");return false;}
@@ -575,15 +584,15 @@ VIEWS["usr-roles"]=v=>{
   const roles=sortBy(D.roles,r=>(r.system?"0":"1")+r.name);
   if(!roles.some(r=>r.id===roleSel))roleSel=(roles[0]||{}).id||"";
   const r=byId("roles",roleSel);
-  $("#topActions").innerHTML=`<button class="btn primary" id="rAdd" ${lock(false,"add")}>+ Add role</button>`;
-  $("#rAdd").onclick=()=>modal({title:"Add role",branched:false,body:`<div class="form-grid">${fieldHTML({k:"name",label:"Role name",req:true,ph:"Librarian"})}${fieldHTML({k:"copy",label:"Start from",type:"select",opts:[["","No permissions"]].concat(roles.filter(x=>x.id!=="role-superadmin").map(x=>[x.id,"Copy of "+x.name]))})}${fieldHTML({k:"desc",label:"Description",full:true})}</div>`,
+  $("#topActions").innerHTML=isSuper(SESSION)?`<button class="btn primary" id="rAdd">+ Add role</button>`:"";if(isSuper(SESSION))$("#rAdd").onclick=()=>modal({title:"Add role",branched:false,body:`<div class="form-grid">${fieldHTML({k:"name",label:"Role name",req:true,ph:"Librarian"})}${fieldHTML({k:"copy",label:"Start from",type:"select",opts:[["","No permissions"]].concat(roles.filter(x=>x.id!=="role-superadmin").map(x=>[x.id,"Copy of "+x.name]))})}${fieldHTML({k:"desc",label:"Description",full:true})}</div>`,
     onSave:async fd=>{if(D.roles.some(x=>x.name.toLowerCase()===fd.name.trim().toLowerCase())){toast("A role with that name exists.");return false;}const src=byId("roles",fd.copy);const id="role-"+fd.name.trim().toLowerCase().replace(/[^a-z0-9]+/g,"-")+"-"+uid().slice(-3);
       const ok=await safe(()=>S.set("roles",id,{name:fd.name.trim(),desc:fd.desc,perms:src?JSON.parse(JSON.stringify(src.perms||{})):PERMS({})}),"Role added");if(ok)roleSel=id;return ok;}});
   if(!r){v.innerHTML=`<div class="panel"><div class="empty"><strong>No roles</strong>Add a role to start.</div></div>`;return;}
-  const sys=r.id==="role-superadmin";const canEdit=!sys&&perm("usr","edit");
+  const sys=r.id==="role-superadmin";const canEdit=!sys&&isSuper(SESSION);
   const users=D.users.filter(u=>u.role===roleSel);
   v.innerHTML=`<div class="role-layout"><div class="panel"><div class="panel-h"><h2>Roles</h2></div><div class="role-list">${roles.map(x=>`<button class="${x.id===roleSel?"on":""}" data-role="${x.id}"><b>${esc(x.name)}</b><span>${D.users.filter(u=>u.role===x.id).length} users${x.id==="role-superadmin"?" · full access":""}</span></button>`).join("")}</div></div>
-  <form class="panel" id="permForm"><div class="panel-h"><div><h2>${esc(r.name)}</h2><div class="sub-t" style="margin-top:2px">${esc(r.desc||"")}</div></div><div class="row">${!sys?`<button type="button" class="btn sm ghost" id="rDel" ${lock(false,"delete")}>Delete role</button>`:""}</div></div>
+  <form class="panel" id="permForm"><div class="panel-h"><div><h2>${esc(r.name)}</h2><div class="sub-t" style="margin-top:2px">${esc(r.desc||"")}</div></div><div class="row">${canEdit?`<button type="button" class="btn sm ghost" id="rDel">Delete role</button>`:""}</div></div>
+  ${!sys&&!canEdit?`<div class="panel-b"><div class="note">Only a Super Admin can change permissions, so nobody can widen their own access.</div></div>`:""}
   ${sys?`<div class="panel-b"><div class="note">Super Admin always has every permission in this school, so it cannot be changed or deleted.</div></div>`:""}
   <div class="tbl-wrap"><table class="perm"><thead><tr><th>Module</th>${ACTS.map(([k,t])=>`<th class="c">${t}</th>`).join("")}<th class="c">All</th></tr></thead><tbody>
   ${MODS.map(([m,t])=>{const on=moduleOn(m);const have=sys?FULL:((r.perms||{})[m]||[]);const acts=m==="dashboard"?["view"]:FULL;return `<tr><td>${esc(t)}${on?"":' <span class="chip neutral">Not in plan</span>'}</td>${ACTS.map(([a])=>`<td class="c">${acts.includes(a)?`<input type="checkbox" name="p" value="${m}:${a}" ${have.includes(a)?"checked":""} ${canEdit?"":"disabled"} aria-label="${esc(t)} ${a}">`:""}</td>`).join("")}<td class="c">${canEdit?`<button type="button" class="btn sm ghost" data-row="${m}">All</button>`:""}</td></tr>`;}).join("")}</tbody></table></div>
@@ -597,29 +606,104 @@ VIEWS["usr-roles"]=v=>{
 };
 
 /* =================== Audit log =================== */
-let AUDIT={rows:null,loading:false,q:"",col:"",action:""};
+let AUDIT={rows:null,loading:false,q:"",col:"",action:"",user:"",days:"30"};
+const ACTION_LABEL={create:["Created","ok"],update:["Changed","info"],delete:["Deleted","bad"],signin:["Signed in","ok"],signin_failed:["Failed sign-in","bad"],
+  signout:["Signed out","neutral"],session_expired:["Session expired","warn"],password_change:["Password changed","info"],password_set:["Password chosen","info"],
+  password_reset:["Password reset","warn"],sessions_revoked:["Other devices signed out","warn"],device_revoked:["Device signed out","warn"],admin_signout:["Admin sign-out","warn"],export:["Exported data","info"]};
+const auWhen=a=>a.at&&a.at.toDate?a.at.toDate():null;
 async function loadAudit(){
   AUDIT.loading=true;render();
-  try{const s=await schoolRef().collection("audit").orderBy("at","desc").limit(500).get();AUDIT.rows=s.docs.map(d=>({id:d.id,...d.data()}));}
+  try{const s=await schoolRef().collection("audit").orderBy("at","desc").limit(1000).get();AUDIT.rows=s.docs.map(d=>({id:d.id,...d.data()}));}
   catch(e){toast(friendlyError(e));AUDIT.rows=[];}
   AUDIT.loading=false;render();
 }
+function auditFilter(rows,f){
+  const since=f.days?Date.now()-Number(f.days)*864e5:0;
+  return (rows||[]).filter(a=>{const w=auWhen(a);return (!since||(w&&w.getTime()>=since))&&(!f.col||a.col===f.col)&&(!f.action||a.action===f.action)&&(!f.user||a.username===f.user)&&(!f.branch||a.branchId===f.branch)
+    &&(!f.q||(a.username+" "+a.summary+" "+a.docId+" "+(a.role||"")).toLowerCase().includes(f.q.toLowerCase()));});
+}
+const auRow=a=>{const w=auWhen(a);const [lab,cl]=ACTION_LABEL[a.action]||[a.action,"neutral"];
+  return `<tr><td class="mono muted">${w?w.toLocaleString([],{year:"numeric",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}):"…"}</td><td class="mono">${esc(a.username||"—")}${a.role?`<div class="muted" style="font-size:11.5px">${esc(a.role)}</div>`:""}</td><td><span class="chip ${cl}">${esc(lab)}</span></td><td>${esc(a.col==="auth"?"Sign-in & sessions":a.col==="members"?"users":a.col)}</td><td>${esc(a.summary||"")}${a.ua?`<div class="muted" style="font-size:11.5px">${esc(a.ua)}</div>`:""}</td><td>${esc(a.branchId&&a.branchId!=="all"?branchName(a.branchId):"All")}</td></tr>`;};
 VIEWS["usr-audit"]=v=>{
   $("#topActions").innerHTML=`<button class="btn" id="auExp">Export CSV</button><button class="btn" id="auRef">Refresh</button>`;
   $("#auRef").onclick=loadAudit;
   if(AUDIT.rows===null&&!AUDIT.loading){loadAudit();}
-  const rows=(AUDIT.rows||[]).filter(a=>(!AUDIT.col||a.col===AUDIT.col)&&(!AUDIT.action||a.action===AUDIT.action)&&(!AUDIT.q||(a.username+" "+a.summary+" "+a.docId).toLowerCase().includes(AUDIT.q.toLowerCase())));
-  const when=a=>a.at&&a.at.toDate?a.at.toDate():null;
-  $("#auExp").onclick=()=>exportCSV("audit-log.csv",rows.map(a=>({time:when(a)?when(a).toISOString():"",user:a.username,action:a.action,collection:a.col,record:a.docId,summary:a.summary,branch:a.branchId})));
+  const rows=auditFilter(AUDIT.rows,AUDIT);
+  $("#auExp").onclick=()=>exportCSV("audit-log.csv",rows.map(a=>({time:auWhen(a)?auWhen(a).toISOString():"",user:a.username,role:a.role||"",action:a.action,record_type:a.col,record:a.docId,detail:a.summary,device:a.ua||"",result:a.ok===false?"failed":"ok",branch:a.branchId})));
   const cols=[...new Set((AUDIT.rows||[]).map(a=>a.col))].sort();
-  v.innerHTML=`<div class="note">The audit log records every create, update and delete, with the person and the server time. Nobody, including the Super Admin, can edit or delete entries.</div>
-  <div class="panel"><div class="panel-h"><div class="row grow"><input class="inp" style="max-width:240px" id="auQ" placeholder="Search user, record or detail" value="${esc(AUDIT.q)}" aria-label="Search audit log">
-   <select class="inp small" id="auC" aria-label="Collection"><option value="">All records</option>${opt(cols,AUDIT.col)}</select>
-   <select class="inp small" id="auA" aria-label="Action"><option value="">All actions</option>${opt([["create","Created"],["update","Changed"],["delete","Deleted"]],AUDIT.action)}</select></div><span class="sub-t">${AUDIT.loading?"Loading…":rows.length+" entries (latest 500)"}</span></div>
+  const users=[...new Set((AUDIT.rows||[]).map(a=>a.username).filter(Boolean))].sort();
+  v.innerHTML=`<div class="note">The audit log records every change to school records and every sign-in, sign-out, expired session and password change, with the person and the server time. Nobody, including the Super Admin, can edit or delete entries. Passwords and sign-in tokens are never recorded.</div>
+  <div class="panel"><div class="panel-h"><div class="row grow" style="flex-wrap:wrap"><input class="inp" style="max-width:220px" id="auQ" placeholder="Search user, record or detail" value="${esc(AUDIT.q)}" aria-label="Search audit log">
+   <select class="inp small" id="auD" aria-label="Period">${opt([["1","Last 24 hours"],["7","Last 7 days"],["30","Last 30 days"],["","All loaded"]],AUDIT.days)}</select>
+   <select class="inp small" id="auU" aria-label="User"><option value="">All users</option>${opt(users,AUDIT.user)}</select>
+   <select class="inp small" id="auC" aria-label="Record type"><option value="">All records</option>${opt(cols.map(x=>[x,x==="auth"?"Sign-in & sessions":x]),AUDIT.col)}</select>
+   <select class="inp small" id="auA" aria-label="Action"><option value="">All actions</option>${opt(Object.entries(ACTION_LABEL).map(([k,[t]])=>[k,t]),AUDIT.action)}</select></div><span class="sub-t">${AUDIT.loading?"Loading…":rows.length+" entries"}</span></div>
   ${!rows.length?`<div class="empty">${AUDIT.loading?"Loading the audit log…":"No entries match."}</div>`:`<div class="tbl-wrap"><table><thead><tr><th>When</th><th>User</th><th>Action</th><th>Record type</th><th>Detail</th><th>Branch</th></tr></thead><tbody>
-  ${rows.slice(0,300).map(a=>`<tr><td class="mono muted">${when(a)?when(a).toLocaleString([],{year:"numeric",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}):"…"}</td><td class="mono">${esc(a.username)}</td><td><span class="chip ${a.action==="delete"?"bad":a.action==="create"?"ok":"info"}">${esc({create:"Created",update:"Changed",delete:"Deleted"}[a.action]||a.action)}</span></td><td>${esc(a.col)}</td><td>${esc(a.summary||a.docId)}</td><td>${esc(a.branchId==="all"?"—":branchName(a.branchId))}</td></tr>`).join("")}</tbody></table></div>`}</div>`;
+  ${rows.slice(0,300).map(auRow).join("")}</tbody></table></div>`}</div>`;
   $("#auQ").oninput=e=>{AUDIT.q=e.target.value;const p=e.target.selectionStart;render();const el=$("#auQ");el.focus();el.setSelectionRange(p,p);};
   $("#auC").onchange=e=>{AUDIT.col=e.target.value;render();};$("#auA").onchange=e=>{AUDIT.action=e.target.value;render();};
+  $("#auU").onchange=e=>{AUDIT.user=e.target.value;render();};$("#auD").onchange=e=>{AUDIT.days=e.target.value;render();};
+};
+
+/* =================== Security dashboard =================== */
+let SECV={sess:null,loading:false,days:"7",user:"",branch:"",action:""};
+async function loadSecurity(){
+  SECV.loading=true;render();
+  try{const s=await schoolRef().collection("sessions").orderBy("authTime","desc").limit(400).get();SECV.sess=s.docs.map(d=>({id:d.id,...d.data()}));}
+  catch(e){SECV.sess=[];if(!isDenied(e))toast(friendlyError(e));}
+  SECV.loading=false;if(AUDIT.rows===null&&!AUDIT.loading)loadAudit();else render();
+}
+VIEWS["usr-security"]=v=>{
+  $("#topActions").innerHTML=`<button class="btn" id="seExp">Export events</button><button class="btn" id="seRef">Refresh</button>`;
+  $("#seRef").onclick=()=>{AUDIT.rows=null;loadSecurity();};
+  if(SECV.sess===null&&!SECV.loading){loadSecurity();}
+  const f={days:SECV.days,user:SECV.user,branch:SECV.branch};
+  const all=auditFilter(AUDIT.rows,f);
+  const auth=all.filter(a=>a.col==="auth"&&(!SECV.action||a.action===SECV.action));
+  const n=k=>all.filter(a=>a.action===k).length;
+  const failedCount=all.filter(a=>a.action==="signin_failed").reduce((t,a)=>t+(parseInt(a.summary)||1),0)+all.filter(a=>a.action==="password_change"&&a.ok===false).length;
+  const since=SECV.days?Date.now()-Number(SECV.days)*864e5:0;
+  const sess=(SECV.sess||[]).filter(s=>(!SECV.user||s.username===SECV.user)&&(!SECV.branch||s.branchId===SECV.branch));
+  const live=sess.filter(s=>sessionStatus(s).live);
+  const expired=sess.filter(s=>(s.authTime||0)*1000>=since&&!sessionStatus(s).live&&(s.endReason==="expired"||!s.ended)).length;
+  const priv=all.filter(a=>["roles","members"].includes(a.col)||["password_reset","admin_signout"].includes(a.action)||a.role==="Super Admin"&&a.col!=="auth").slice(0,15);
+  // Suspicious: repeated failures, sign-ins at night, one person on many devices at once.
+  const sus=[];
+  const failBy={};all.filter(a=>a.action==="signin_failed").forEach(a=>{failBy[a.username]=(failBy[a.username]||0)+(parseInt(a.summary)||1);});
+  Object.entries(failBy).filter(([,c])=>c>=3).forEach(([u,c])=>sus.push([u,`${c} failed sign-in attempts before signing in`]));
+  all.filter(a=>a.action==="signin").forEach(a=>{const w=auWhen(a);if(w&&(w.getHours()>=22||w.getHours()<5))sus.push([a.username,`Signed in at night (${w.toLocaleString([],{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})})`]);});
+  const liveBy={};live.forEach(s=>{liveBy[s.username]=(liveBy[s.username]||0)+1;});
+  Object.entries(liveBy).filter(([,c])=>c>=3).forEach(([u,c])=>sus.push([u,`Signed in on ${c} devices at the same time`]));
+  all.filter(a=>a.action==="password_change"&&a.ok===false).forEach(a=>sus.push([a.username,"Wrong current password while changing the password"]));
+  $("#seExp").onclick=()=>exportCSV("security-events.csv",auth.map(a=>({time:auWhen(a)?auWhen(a).toISOString():"",user:a.username,role:a.role||"",event:a.action,detail:a.summary,device:a.ua||"",result:a.ok===false?"failed":"ok",branch:a.branchId})));
+  const users=[...new Set([...(AUDIT.rows||[]).map(a=>a.username),...(SECV.sess||[]).map(s=>s.username)].filter(Boolean))].sort();
+  const K=(t,val,s,cls,ic)=>`<div class="kpi ${cls}"><span class="ic">${ico(ic)}</span><span class="k">${t}</span><span class="v">${val}</span><span class="s">${s}</span></div>`;
+  const canEnd=perm("usr","edit");
+  v.innerHTML=`<div class="panel" style="margin-bottom:14px"><div class="panel-h"><div class="row grow" style="flex-wrap:wrap">
+     <select class="inp small" id="seD" aria-label="Period">${opt([["1","Last 24 hours"],["7","Last 7 days"],["30","Last 30 days"]],SECV.days)}</select>
+     <select class="inp small" id="seU" aria-label="User"><option value="">All users</option>${opt(users,SECV.user)}</select>
+     <select class="inp small" id="seB" aria-label="Branch"><option value="">All branches</option>${opt(branches().map(b=>[b.id,b.name]),SECV.branch)}</select>
+     <select class="inp small" id="seA" aria-label="Event"><option value="">All sign-in events</option>${opt(Object.entries(ACTION_LABEL).filter(([k])=>!["create","update","delete"].includes(k)).map(([k,[t]])=>[k,t]),SECV.action)}</select></div>
+     <span class="sub-t">${SECV.loading||AUDIT.loading?"Loading…":"Server-enforced sign-out after "+SEC_CFG.idleMinutes+" idle minutes"}</span></div></div>
+   <div class="kpis">
+    ${K("Successful sign-ins",n("signin"),"in the period","t-e","key")}
+    ${K("Failed sign-in attempts",failedCount,"reported by devices that then signed in","t-f","alert")}
+    ${K("Active sessions",live.length,"signed in right now","t-b","stu")}
+    ${K("Expired sessions",n("session_expired")||expired,"signed out for inactivity","t-a","att")}
+    ${K("Password resets & changes",n("password_reset")+n("password_change")+n("password_set"),`${n("password_reset")} reset by an administrator`,"t-c","shield")}
+    ${K("Suspicious activity",sus.length,sus.length?"see the list below":"nothing unusual","t-d","alert")}
+   </div>
+   <div class="grid2" style="margin-top:14px">
+    <div class="panel"><div class="panel-h"><h2>Active sessions</h2><span class="sub-t">${live.length}</span></div>${!live.length?`<div class="empty">Nobody is signed in.</div>`:`<div class="tbl-wrap"><table><thead><tr><th>User</th><th>Device</th><th>Signed in</th><th>Last activity</th><th></th></tr></thead><tbody>${live.map(s=>`<tr><td class="mono">${esc(s.username)}${s.id===SEC.id?' <span class="chip info">You</span>':""}</td><td>${esc(deviceName(s.ua))}${s.remember?' <span class="chip neutral">Kept</span>':""}</td><td class="mono muted">${fmtWhen((s.authTime||0)*1000)}</td><td class="mono muted">${fmtWhen(secTsMs(s.lastActive))}</td><td style="text-align:right">${canEnd&&s.uid!==AUTH_USER.uid?`<button class="btn sm" data-sesend="${esc(s.id)}">End</button>`:""}</td></tr>`).join("")}</tbody></table></div>`}</div>
+    <div class="panel"><div class="panel-h"><h2>Suspicious activity</h2></div>${!sus.length?`<div class="empty">No repeated failures, night sign-ins or many-device sign-ins in this period.</div>`:`<div class="tbl-wrap"><table><thead><tr><th>User</th><th>What</th></tr></thead><tbody>${sus.slice(0,20).map(([u,t])=>`<tr><td class="mono">${esc(u)}</td><td>${esc(t)}</td></tr>`).join("")}</tbody></table></div>`}</div>
+   </div>
+   <div class="panel" style="margin-top:14px"><div class="panel-h"><h2>Recent security events</h2><span class="sub-t">${auth.length}</span></div>${!auth.length?`<div class="empty">${AUDIT.loading?"Loading…":"No sign-in events in this period."}</div>`:`<div class="tbl-wrap"><table><thead><tr><th>When</th><th>User</th><th>Event</th><th>Type</th><th>Detail</th><th>Branch</th></tr></thead><tbody>${auth.slice(0,100).map(auRow).join("")}</tbody></table></div>`}</div>
+   <div class="panel" style="margin-top:14px"><div class="panel-h"><h2>Recent privileged actions</h2><span class="sub-t">users, roles and password resets</span></div>${!priv.length?`<div class="empty">None in this period.</div>`:`<div class="tbl-wrap"><table><thead><tr><th>When</th><th>User</th><th>Action</th><th>Type</th><th>Detail</th><th>Branch</th></tr></thead><tbody>${priv.map(auRow).join("")}</tbody></table></div>`}</div>
+   <div class="note" style="margin-top:14px">Locked accounts: Firebase Authentication blocks an account for a while after many wrong passwords and does not report it to the school. A device waits longer after each failed attempt.</div>`;
+  $("#seD").onchange=e=>{SECV.days=e.target.value;render();};$("#seU").onchange=e=>{SECV.user=e.target.value;render();};
+  $("#seB").onchange=e=>{SECV.branch=e.target.value;render();};$("#seA").onchange=e=>{SECV.action=e.target.value;render();};
+  v.querySelectorAll("[data-sesend]").forEach(b=>b.onclick=()=>{const s=(SECV.sess||[]).find(x=>x.id===b.dataset.sesend);
+    confirmBox("End this session?",`${esc(s.username)} is signed out on ${esc(deviceName(s.ua))} straight away.`,"End session",async()=>{await schoolRef().collection("sessions").doc(s.id).update({ended:true,endedAt:serverTime(),endReason:"admin"});await secAudit("admin_signout",`Ended ${s.username}'s session on ${deviceName(s.ua)}`,true);SECV.sess=null;},false);});
 };
 
 /* =================== Plan & usage =================== */

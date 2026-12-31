@@ -34,6 +34,7 @@ window.SCHOOLHUB_CONFIG = {
   ],
   legacyImport: true,                     // owner console offers "Import classroom data"
   loginDomain: "schoolhub.app",
-  sessionTimeoutMinutes: 30,
+  // Sign-in security. The same limits are written into firestore.rules, which enforce them.
+  security: { idleMinutes: 5, rememberIdleMinutes: 30, warnSeconds: 60, maxHours: 12, rememberMaxDays: 7, passwordMinLength: 12 },
   useEmulators: ["localhost", "127.0.0.1"].includes(location.hostname) && new URLSearchParams(location.search).has("emulator")
 };

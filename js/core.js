@@ -41,6 +41,7 @@ async function exportCSV(filename,rows){
   const head=Object.keys(rows[0]);const csv=[head.join(",")].concat(rows.map(r=>head.map(h=>`"${String(r[h]??"").replace(/"/g,'""')}"`).join(","))).join("\n");
   const blob=new Blob(["\ufeff"+csv],{type:"text/csv;charset=utf-8"});const a=document.createElement("a");
   a.href=URL.createObjectURL(blob);a.download=filename;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
+  if(typeof secAudit==="function"&&MODE==="school")secAudit("export",`Exported ${rows.length} rows to ${filename}`,true);
 }
 
 /* ---------- Icons ---------- */
@@ -62,6 +63,7 @@ const I={
  money:'<path d="M12 3v18M17 7H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6"/>',
  wallet:'<path d="M3 7h16v12H3zM3 7l12-3v3M16 13h2"/>',
  alert:'<path d="M12 3 2 20h20zM12 10v4M12 17h.01"/>',
+ shield:'<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
  key:'<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14 9l2 2"/>'
 };
 const ico=(k,cls="")=>`<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${I[k]}</svg>`;
@@ -80,7 +82,7 @@ const NAV=[
  {g:"hr",t:"Human Resource",i:"hr",items:[["hr-staff","Staff Directory"],["hr-payroll","Payroll"],["hr-leave","Leave Requests"],["hr-departments","Department"],["hr-designations","Designation"]]},
  {g:"com",t:"Communicate",i:"com",items:[["com-notices","Notice Board"]]},
  {g:"rep",t:"Reports",i:"rep",items:[["rep-student","Student Report"],["rep-attendance","Attendance Report"],["rep-exam","Examination Report"],["rep-finance","Finance Report"],["rep-defaulters","Fee Defaulters"]]},
- {g:"usr",t:"Users & Roles",i:"key",items:[["usr-users","Users"],["usr-roles","Roles & Permissions"],["usr-audit","Audit Log"]]},
+ {g:"usr",t:"Users & Roles",i:"key",items:[["usr-users","Users"],["usr-roles","Roles & Permissions"],["usr-audit","Audit Log"],["usr-security","Security"]]},
  {g:"sys",t:"System Settings",i:"set",items:[["sys-general","General Setting"],["sys-branches","Branches"],["sys-plan","Plan & Usage"]]}
 ];
 const ROUTE_META={};NAV.forEach(n=>{if(n.id)ROUTE_META[n.id]={t:n.t,g:null};else n.items.forEach(([id,t])=>ROUTE_META[id]={t,g:n.t,gid:n.g});});
@@ -112,7 +114,7 @@ function fieldHTML(f,val){
   const cls=`field ${f.full?"full":""}`;
   if(f.type==="select"){const o=typeof f.opts==="function"?f.opts():f.opts;return `<div class="${cls}">${lab}<select id="${id}" name="${f.k}" ${f.req?"required":""}>${opt(o,v)}</select></div>`;}
   if(f.type==="textarea")return `<div class="${cls}">${lab}<textarea id="${id}" name="${f.k}" rows="3" ${f.req?"required":""}>${esc(v)}</textarea></div>`;
-  return `<div class="${cls}">${lab}<input id="${id}" name="${f.k}" type="${f.type||"text"}" value="${esc(v)}" ${f.req?"required":""} ${f.type==="number"?'min="0" step="0.01"':""} ${f.ph?`placeholder="${esc(f.ph)}"`:""}></div>`;
+  return `<div class="${cls}">${lab}<input id="${id}" name="${f.k}" type="${f.type||"text"}" value="${esc(v)}" ${f.req?"required":""} ${f.type==="number"?'min="0" step="0.01"':""} ${f.ph?`placeholder="${esc(f.ph)}"`:""} ${f.ac?`autocomplete="${f.ac}"`:""} ${f.attrs||""}></div>`;
 }
 
 /* ---------- Generic list page (CRUD) ---------- */
@@ -156,7 +158,7 @@ function lookupPage(kind,noun,intro,usedBy){
 const lastSub={};               // module -> page last opened in it
 const navGroups=()=>NAV.filter(n=>perm(n.id?"dashboard":n.g,"view"));
 const groupOf=r=>NAV.find(n=>n.id===r||(n.items&&n.items.some(([id])=>id===r)));
-const subIcon={"stu-details":"stu","stu-admission":"plus","fee-collect":"money","att-student":"att","exam-list":"exam","hr-staff":"hr","hr-payroll":"wallet","usr-users":"key","rep-finance":"rep"};
+const subIcon={"stu-details":"stu","stu-admission":"plus","fee-collect":"money","att-student":"att","exam-list":"exam","hr-staff":"hr","hr-payroll":"wallet","usr-users":"key","usr-security":"shield","rep-finance":"rep"};
 function renderNav(r){
   $("#nav").innerHTML=navGroups().map(n=>{
     if(n.id)return `<a href="#${n.id}" class="${n.id===r?"on":""}">${ico(n.i)}<span>${n.t}</span></a>`;

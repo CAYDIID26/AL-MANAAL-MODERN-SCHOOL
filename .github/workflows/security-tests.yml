@@ -1,0 +1,30 @@
+name: Security rules tests
+on:
+  push:
+    paths: ["firestore.rules", "tests/**", "package.json", ".github/workflows/security-tests.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm install --no-audit --no-fund
+      - name: Run the rules tests in the Firestore emulator
+        run: |
+          set -o pipefail
+          npm run test:rules 2>&1 | tee rules-test-output.txt
+      - name: Keep the result in the test-results branch
+        if: always()
+        run: |
+          mkdir -p /tmp/out && cp rules-test-output.txt /tmp/out/ 2>/dev/null || echo "no output" > /tmp/out/rules-test-output.txt
+          echo "commit ${GITHUB_SHA} · ${{ job.status }} · $(date -u +%FT%TZ)" > /tmp/out/RESULT.txt
+          git config user.name "security-tests" && git config user.email "actions@users.noreply.github.com"
+          git fetch origin test-results || true
+          git checkout --orphan results-tmp && git rm -rf -q . && cp /tmp/out/* . && git add -A && git commit -qm "Rules test results for ${GITHUB_SHA::7}"
+          git push -f origin HEAD:test-results

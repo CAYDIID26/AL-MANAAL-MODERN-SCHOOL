@@ -19,6 +19,19 @@ rules_version = '2';
 //    4. stay inside the member's branch (unless branch "all"),
 //    5. carry by == request.auth.uid, and
 //    6. come with its audit entry in the same batch (_audit field).
+//
+//  Sessions (server-enforced sign-out)
+//    Every sign-in gets a session document named <uid>_<auth_time>:
+//      /schools/{sid}/sessions/{uid_authTime}    school users
+//      /platformSessions/{uid_authTime}          the platform owner
+//    A request is only served while that session
+//      - exists and has not been ended (sign-out, revoked device),
+//      - had activity in the last 5 minutes (30 with "keep me signed in";
+//        plus 60 s for the app's heartbeat interval),
+//      - is younger than 12 hours (7 days with "keep me signed in"), and
+//      - started after the account's revokedBefore time ("sign out everywhere",
+//        password change, administrator sign-out).
+//    So an old or stolen token stops working on the server, not just in the page.
 // =====================================================================
 
 service cloud.firestore {
@@ -27,20 +40,50 @@ service cloud.firestore {
     // ---------- identity ----------
     function signedIn() { return request.auth != null; }
     function uid() { return request.auth.uid; }
+
+    // ---------- sessions ----------
+    // Seconds: idle limits include 60 s for the heartbeat, which runs at most every 30 s.
+    function idleLimit(s) { return s.get('remember', false) == true ? 1860 : 360; }
+    function maxAge(s) { return s.get('remember', false) == true ? 604800 : 43200; }
+    function authSecs() { return request.auth.token.auth_time; }
+    function authAt() { return timestamp.value(authSecs() * 1000); }
+    function sessId() { return uid() + '_' + string(authSecs()); }
+    // The token was issued by a password sign-in in the last 5 minutes.
+    function freshSignIn() { return request.time < authAt() + duration.value(300, 's'); }
+    // s: the session document, acct: the member / platform-admin document.
+    function sessionAlive(s, acct) {
+      return s.get('ended', false) == false
+        && authSecs() >= acct.get('revokedBefore', 0)
+        && request.time < authAt() + duration.value(maxAge(s), 's')
+        && request.time < s.lastActive + duration.value(idleLimit(s), 's');
+    }
+
+    // ---------- platform owner ----------
+    function platPath() { return /databases/$(database)/documents/platformAdmins/$(uid()); }
+    function platSessPath() { return /databases/$(database)/documents/platformSessions/$(sessId()); }
+    function isPlatformAccount() { return signedIn() && exists(platPath()); }
     function isPlatform() {
-      return signedIn() && exists(/databases/$(database)/documents/platformAdmins/$(uid()));
+      return isPlatformAccount() && exists(platSessPath())
+        && sessionAlive(get(platSessPath()).data, get(platPath()).data);
     }
 
     // ---------- tenant ----------
     function schoolDoc(sid) { return get(/databases/$(database)/documents/schools/$(sid)).data; }
     function memberPath(sid) { return /databases/$(database)/documents/schools/$(sid)/members/$(uid()); }
     function me(sid) { return get(memberPath(sid)).data; }
-    function isMember(sid) {
+    // An active account in an active school (session not checked).
+    function isAccount(sid) {
       return signedIn()
         && exists(memberPath(sid))
         && me(sid).status == 'Active'
         && schoolDoc(sid).status == 'active';
     }
+    function sessPath(sid) { return /databases/$(database)/documents/schools/$(sid)/sessions/$(sessId()); }
+    function liveSession(sid) {
+      return exists(sessPath(sid)) && sessionAlive(get(sessPath(sid)).data, me(sid));
+    }
+    // An active account with a live session: needed for everything else.
+    function isMember(sid) { return isAccount(sid) && liveSession(sid); }
     function roleDoc(sid) {
       return get(/databases/$(database)/documents/schools/$(sid)/roles/$(me(sid).role)).data;
     }
@@ -111,7 +154,48 @@ service cloud.firestore {
         && request.auth.token.email_verified == true
         && request.resource.data.keys().hasOnly(['email', 'name', 'createdAt'])
         && request.resource.data.email == request.auth.token.email;
-      allow update, delete: if false;
+      // The owner may end all their other sessions ("sign out everywhere"),
+      // right after confirming the password (a fresh sign-in).
+      allow update: if signedIn() && adminId == uid() && freshSignIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revokedBefore'])
+        && request.resource.data.revokedBefore == authSecs();
+      allow delete: if false;
+    }
+
+    match /platformSessions/{psid} {
+      allow get: if isPlatformAccount() && resource.data.uid == uid();
+      allow list: if isPlatform() && resource.data.uid == uid();
+      allow create: if isPlatformAccount() && psid == sessId() && freshSignIn()
+        && newSession();
+      allow update: if isPlatformAccount() && resource.data.uid == uid()
+        && (heartbeat(psid, get(platPath()).data) || endSession(psid, isPlatform()));
+      allow delete: if false;
+    }
+
+    // ---------- shared session-document checks ----------
+    function newSession() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['uid', 'username', 'authTime', 'createdAt', 'lastActive', 'remember', 'ua', 'branchId', 'ended'])
+        && d.uid == uid() && d.authTime == authSecs()
+        && d.createdAt == request.time && d.lastActive == request.time
+        && d.remember is bool && d.ended == false
+        && d.get('ua', '') is string && d.get('ua', '').size() <= 300;
+    }
+    // The device's own session, still alive, moves its last-activity time to now.
+    function heartbeat(id, acct) {
+      return id == sessId() && sessionAlive(resource.data, acct)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastActive'])
+        && request.resource.data.lastActive == request.time;
+    }
+    // Ending a session is one-way. A device may always end itself; ending another
+    // of your devices needs a live session (canOthers).
+    function endSession(id, canOthers) {
+      return (id == sessId() || canOthers)
+        && resource.data.ended == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ended', 'endedAt', 'endReason'])
+        && request.resource.data.ended == true
+        && request.resource.data.endedAt == request.time
+        && request.resource.data.endReason in ['signout', 'expired', 'revoked', 'reauth', 'admin'];
     }
 
     // ================= earlier classroom edition =================
@@ -151,11 +235,15 @@ service cloud.firestore {
         );
 
         allow update: if isPlatform()
-          // anyone may stamp their own last sign-in time, and clear their own
+          // anyone may stamp their own last sign-in time and clear their own
           // "must choose a password" flag (never set it, never touch anything else)
-          || (signedIn() && memberId == uid() && isMember(sid)
+          || (signedIn() && memberId == uid() && isAccount(sid) && (liveSession(sid) || freshSignIn())
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLogin', 'mustChange'])
               && request.resource.data.get('mustChange', false) == false)
+          // and, right after confirming their password, end all their other sessions
+          || (signedIn() && memberId == uid() && isAccount(sid) && freshSignIn()
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revokedBefore'])
+              && request.resource.data.revokedBefore == authSecs())
           // user managers may change others, never themselves, never into or out of Super Admin
           // unless they are a Super Admin
           || (can(sid, 'usr', 'edit')
@@ -186,25 +274,41 @@ service cloud.firestore {
       // ----- roles -----
       match /roles/{roleId} {
         allow read: if isPlatform() || isMember(sid);
-        allow create: if isPlatform() || (can(sid, 'usr', 'add') && roleId != 'role-superadmin');
-        allow update: if isPlatform() || (can(sid, 'usr', 'edit') && roleId != 'role-superadmin');
-        allow delete: if isPlatform() || (can(sid, 'usr', 'delete') && roleId != 'role-superadmin');
+        // Only a Super Admin changes permission sets: someone with "edit users"
+        // must not be able to widen their own role.
+        allow create, update, delete: if isPlatform() || (isSchoolSuper(sid) && roleId != 'role-superadmin');
+      }
+
+      // ----- sign-in sessions (one per device sign-in) -----
+      match /sessions/{sessionId} {
+        allow get: if isPlatform() || (isAccount(sid) && resource.data.uid == uid()) || can(sid, 'usr', 'view');
+        allow list: if isPlatform() || (isMember(sid) && resource.data.uid == uid()) || can(sid, 'usr', 'view');
+        allow create: if isAccount(sid) && sessionId == sessId() && freshSignIn() && newSession();
+        allow update: if
+          (isAccount(sid) && resource.data.uid == uid()
+            && (heartbeat(sessionId, me(sid)) || endSession(sessionId, isMember(sid))))
+          // user managers may sign other people's devices out
+          || ((isPlatform() || can(sid, 'usr', 'edit')) && resource.data.uid != uid() && endSession(sessionId, true));
+        allow delete: if false;
       }
 
       // ----- audit trail: append-only -----
       match /audit/{entryId} {
         allow read: if isPlatform() || can(sid, 'usr', 'view');
-        allow create: if (isMember(sid) || isPlatform())
+        // isAccount (not isMember): a sign-out or an expired session must still be recorded.
+        allow create: if (isAccount(sid) || isPlatform())
           && request.resource.data.uid == uid()
           && request.resource.data.at == request.time
-          && request.resource.data.keys().hasOnly(['uid', 'username', 'action', 'col', 'docId', 'summary', 'at', 'branchId']);
+          && request.resource.data.keys().hasOnly(['uid', 'username', 'action', 'col', 'docId', 'summary', 'at', 'branchId', 'role', 'ua', 'ok'])
+          && request.resource.data.get('summary', '') is string && request.resource.data.get('summary', '').size() <= 300
+          && request.resource.data.get('ua', '') is string && request.resource.data.get('ua', '').size() <= 300;
         allow update, delete: if false;
       }
 
       // ----- school data -----
       match /{col}/{docId} {
         allow read: if isPlatform() || (
-          isMember(sid) && col != 'members' && col != 'roles' && col != 'audit' && col != 'logins' && (
+          isMember(sid) && col != 'members' && col != 'roles' && col != 'audit' && col != 'logins' && col != 'sessions' && (
             readableByAll(col)
             // Income and expenses share one collection; either right lets a person read it.
             // (Kept free of resource.data so that list queries can be proven.)
@@ -215,14 +319,14 @@ service cloud.firestore {
           )
         );
 
-        allow create: if !(col in ['members', 'roles', 'audit', 'logins']) && (isPlatform() || (
+        allow create: if !(col in ['members', 'roles', 'audit', 'logins', 'sessions']) && (isPlatform() || (
           can(sid, colMod(col, request.resource.data), 'add')
           && (!branched(col) || branchOk(sid, request.resource.data.branchId))
           && stamped(sid)
           && validData(col, request.resource.data)
         ));
 
-        allow update: if !(col in ['members', 'roles', 'audit', 'logins']) && (isPlatform() || (
+        allow update: if !(col in ['members', 'roles', 'audit', 'logins', 'sessions']) && (isPlatform() || (
           can(sid, colMod(col, resource.data), 'edit')
           && can(sid, colMod(col, request.resource.data), 'edit')
           && (!branched(col) || (branchOk(sid, resource.data.branchId)
@@ -231,7 +335,7 @@ service cloud.firestore {
           && validData(col, request.resource.data)
         ));
 
-        allow delete: if !(col in ['members', 'roles', 'audit', 'logins']) && (isPlatform() || (
+        allow delete: if !(col in ['members', 'roles', 'audit', 'logins', 'sessions']) && (isPlatform() || (
           can(sid, colMod(col, resource.data), 'delete')
           && (!branched(col) || branchOk(sid, resource.data.branchId))
         ));
